@@ -59,7 +59,7 @@ jobs:
           }
           [System.IO.File]::WriteAllText((Join-Path $PWD $sumsPath), ($lines -join "`n") + "`n", (New-Object System.Text.UTF8Encoding($false)))
           Get-Content $sumsPath
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: EoriniZip-${{ env.APP_VERSION }}-windows-x64
           path: |
