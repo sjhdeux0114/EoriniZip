@@ -24,5 +24,8 @@ int wmain(int argc,wchar_t** argv){try{
  if(!masked||!ok||!cancel)throw std::runtime_error("Password dialog must mask input and expose confirm/cancel");
  auto settings=items(module,IDD_SETTINGS);bool all=false,none=false;for(auto item:settings){all|=item.id==IDC_ASSOC_ALL;none|=item.id==IDC_ASSOC_NONE;}
  if(!all||!none)throw std::runtime_error("Missing association selection buttons");
- FreeLibrary(module);std::cout<<"Password dialog mask/confirm/cancel and association selection resources passed (not a UI interaction test)\n";return 0;
+ auto updateDlg=items(module,IDD_UPDATE_PROGRESS);bool uStatus=false,uBar=false,uDetail=false,uCancel=false;
+ for(auto item:updateDlg){uStatus|=item.id==IDC_UPDATE_STATUS;uBar|=item.id==IDC_UPDATE_BAR;uDetail|=item.id==IDC_UPDATE_DETAIL;uCancel|=item.id==IDCANCEL;}
+ if(!uStatus||!uBar||!uDetail||!uCancel)throw std::runtime_error("Missing update progress dialog controls");
+ FreeLibrary(module);std::cout<<"Password dialog, association buttons, and update progress dialog resources passed (not a UI interaction test)\n";return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

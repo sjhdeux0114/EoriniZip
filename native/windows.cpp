@@ -2,6 +2,8 @@
 #include "split_presets.hpp"
 #include "archive_name.hpp"
 #include "preferences.hpp"
+#include "auto_updater.hpp"
+#include "windows_updater.hpp"
 
 #include "resource.h"
 #include <windows.h>
@@ -75,6 +77,17 @@ void loadPreferences() {
     if(RegGetValueW(HKEY_CURRENT_USER,preferencesKey,name.c_str(),RRF_RT_REG_DWORD,nullptr,&value,&size)==ERROR_SUCCESS&&value<=static_cast<DWORD>(field.maximum))
       preferences.*(field.member)=static_cast<int>(value);
   }
+  DWORD migrated=0,migratedSize=sizeof(migrated);
+  if(RegGetValueW(HKEY_CURRENT_USER,preferencesKey,L"AutoUpdateMigrated",RRF_RT_REG_DWORD,nullptr,&migrated,&migratedSize)!=ERROR_SUCCESS){
+    preferences.checkUpdates=1;
+    HKEY key=nullptr;
+    if(RegCreateKeyExW(HKEY_CURRENT_USER,preferencesKey,0,nullptr,0,KEY_SET_VALUE,nullptr,&key,nullptr)==ERROR_SUCCESS){
+      DWORD one=1;
+      RegSetValueExW(key,L"CheckUpdates",0,REG_DWORD,reinterpret_cast<const BYTE*>(&one),sizeof(one));
+      RegSetValueExW(key,L"AutoUpdateMigrated",0,REG_DWORD,reinterpret_cast<const BYTE*>(&one),sizeof(one));
+      RegCloseKey(key);
+    }
+  }
   kz::ui::english=preferences.language==1;
 }
 bool savePreferences() {
@@ -87,7 +100,7 @@ bool savePreferences() {
   RegCloseKey(key);return ok;
 }
 enum { Open=100, CreateFiles, CreateFolder, Extract, Test, Connect, Cancel, Refresh, Home, About, Exit, SelectAll, CopyNames, CloseArchive, SaveAs, OpenFolder, NewWindow, Topmost, ToggleStatus, AppFolder, HelpPage, IssuesPage, Website, FindFile, Preferences, ToggleTree, ColorSettings, ExtractSelected, ExtractSmart, ExtractTreeFolder, DecryptEasy, AddEntries, DeleteEntries, RenameEntry, DeleteArchive, DeleteArchivePermanent, NewAdminWindow, PreviewEntry, CopyFiles, PasteFiles, ExternalEdit, EditComment, ScanArchive, SavePassword, LoadPassword, DeletePassword, RecoverPassword, RepairZip, CheckUpdates, ToggleToolbar, ViewSettings, LastCommand=ViewSettings };
-constexpr UINT Finished=WM_APP+1, Startup=WM_APP+2;
+constexpr UINT Finished=WM_APP+1, Startup=WM_APP+2, UpdateCheckDone=WM_APP+3, UpdateProgressMsg=WM_APP+4, UpdateDownloadDone=WM_APP+5;
 struct Result { std::vector<kz::Entry> entries; bool listing=false; std::string message; bool success=true; bool passwordNeeded=false; kz::fs::path previewFile,previewRoot,clipboardRoot,editFile,editRoot,editArchive; std::string editName,editPassword; uintmax_t editSize=0; kz::fs::file_time_type editStamp{}; std::string recoveredPassword; };
 struct CreateRequest {
   std::vector<kz::fs::path> inputs;
@@ -529,7 +542,7 @@ void settingsPage(HWND dialog) {
     L"The selected level and test option are defaults for new archives. GZIP/BZIP2/XZ take one file. ISO takes one folder. WIM is stored without compression.",
     L"Choose the folder tree, status bar, theme, list font and size. The columns button selects size, date and encryption columns. Preview images and text from the View menu.",
     L"Extraction checks paths, links and Unicode name collisions. Origin information can be preserved. Use File > Microsoft Defender scan and Settings > Save password for explicit current-user credential storage.",
-    L"Up to 100,000 entries. Available space on the destination drive is checked before extraction. INI export excludes passwords. Temporary folder paths are stored only on this PC. Updates require a valid trusted installer signed by the same signer as the installed app.",
+    L"Up to 100,000 entries. Available space on the destination drive is checked before extraction. INI export excludes passwords. Temporary folder paths are stored only on this PC. Auto-update checks GitHub Releases on startup and exit with SHA-256 verification.",
     L"Korean / English. Menu and basic dialog labels change after restarting. Some detailed messages and engine errors can remain Korean."
   };
   SetDlgItemTextW(dialog,IDC_SETTINGS_NOTE,(kz::ui::english?englishNotes:notes)[std::clamp(page,0,8)]);
@@ -732,14 +745,208 @@ void transferTask(const kz::fs::path& input,const std::vector<std::string>& name
     }catch(...){std::error_code ec;kz::fs::remove_all(root,ec);throw;}
   },0,[=](std::string next){SetWindowTextW(password,kz::widen(next).c_str());transferTask(input,names,next,edit);});
 }
-void launchUpdateCheck(bool quiet){
-  auto script=kz::fs::path(kz::win::executablePath()).parent_path()/L"check-updates.ps1";
-  if(!kz::fs::is_regular_file(script))throw std::runtime_error("업데이트 확인 스크립트가 설치 폴더에 없습니다.");
-  wchar_t system[MAX_PATH];GetSystemDirectoryW(system,MAX_PATH);auto powershell=kz::fs::path(system)/L"WindowsPowerShell/v1.0/powershell.exe";
-  auto line=kz::quoteWindows(powershell.wstring())+L" -NoProfile -ExecutionPolicy Bypass -File "+kz::quoteWindows(script.wstring())+L" -CurrentVersion 0.5.10"+(quiet?L" -Quiet":L"");
-  STARTUPINFOW startup{sizeof(startup)};PROCESS_INFORMATION process{};
-  if(!CreateProcessW(powershell.c_str(),line.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,nullptr,&startup,&process))throw std::runtime_error("업데이트 확인을 시작할 수 없습니다.");
-  CloseHandle(process.hProcess);CloseHandle(process.hThread);
+enum class UpdateTrigger { Startup, Exit, Manual };
+struct UpdateCheckPayload {
+  UpdateTrigger trigger = UpdateTrigger::Startup;
+  kz::win::updater::CheckOutcome outcome;
+};
+struct UpdateDownloadResult {
+  bool success = false;
+  bool cancelled = false;
+  bool relaunch = true;
+  bool isPortable = false;
+  bool closeAfter = false;
+  kz::fs::path downloadedPath;
+  std::string errorMessage;
+  std::string releaseUrl;
+};
+
+std::thread updateCheckThread, updateDownloadThread;
+std::atomic<bool> updateCheckRunning{false};
+std::atomic<bool> updateDownloadRunning{false};
+std::atomic<bool> updateCancelRequested{false};
+bool checkingExitUpdate = false;
+bool allowDirectClose = false;
+HWND updateProgressWindow = nullptr;
+std::string cachedReleaseEtag;
+std::optional<kz::updater::ReleaseInfo> cachedReleaseInfo;
+std::optional<kz::win::updater::CheckOutcome> pendingStartupOutcome;
+std::mutex updateProgressMutex;
+kz::win::updater::DownloadProgress latestUpdateProgress{};
+std::wstring activeUpdateVersionLabel;
+
+INT_PTR CALLBACK updateProgressProcedure(HWND dialog, UINT msg, WPARAM wp, LPARAM) {
+  if (msg == WM_CTLCOLORDLG || msg == WM_CTLCOLORSTATIC) {
+    HDC hdc = reinterpret_cast<HDC>(wp);
+    SetBkMode(hdc, TRANSPARENT);
+    return reinterpret_cast<INT_PTR>(GetStockObject(WHITE_BRUSH));
+  }
+  if (msg == WM_INITDIALOG) {
+    kz::ui::dialog(dialog);
+    SendDlgItemMessageW(dialog, IDC_UPDATE_BAR, PBM_SETRANGE32, 0, 1000);
+    SendDlgItemMessageW(dialog, IDC_UPDATE_BAR, PBM_SETPOS, 0, 0);
+    if (!activeUpdateVersionLabel.empty()) {
+      std::wstring caption = kz::ui::english
+          ? (L"EoriniZip " + activeUpdateVersionLabel + L" Auto Update")
+          : (L"어린이zip " + activeUpdateVersionLabel + L" 자동 업데이트");
+      SetWindowTextW(dialog, caption.c_str());
+    }
+    RECT owner{}, rect{}, work{};
+    GetWindowRect(window, &owner);
+    GetWindowRect(dialog, &rect);
+    MONITORINFO monitor{sizeof(monitor)};
+    GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor);
+    work = monitor.rcWork;
+    int width = rect.right - rect.left;
+    int height = rect.bottom - rect.top;
+    int x = std::max(work.left, std::min(owner.left + (owner.right - owner.left - width) / 2, work.right - width));
+    int y = std::max(work.top, std::min(owner.top + (owner.bottom - owner.top - height) / 2, work.bottom - height));
+    SetWindowPos(dialog, nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+    return TRUE;
+  }
+  if (msg == WM_CLOSE || (msg == WM_COMMAND && LOWORD(wp) == IDCANCEL)) {
+    if (updateDownloadRunning.load()) {
+      updateCancelRequested.store(true);
+      SetDlgItemTextW(dialog, IDC_UPDATE_STATUS,
+                      kz::ui::english ? L"Cancelling download..." : L"다운로드를 취소하는 중...");
+      EnableWindow(GetDlgItem(dialog, IDCANCEL), FALSE);
+    } else {
+      DestroyWindow(dialog);
+      updateProgressWindow = nullptr;
+      EnableWindow(window, TRUE);
+    }
+    return TRUE;
+  }
+  return FALSE;
+}
+
+void startUpdateDownload(const kz::win::updater::CheckOutcome& outcome, bool relaunch, bool closeAfter) {
+  if (!outcome.release.has_value() || !outcome.asset.has_value()) return;
+  if (updateDownloadRunning.load()) {
+    if (updateProgressWindow && IsWindow(updateProgressWindow)) SetForegroundWindow(updateProgressWindow);
+    return;
+  }
+  if (updateDownloadThread.joinable()) updateDownloadThread.join();
+
+  updateDownloadRunning.store(true);
+  updateCancelRequested.store(false);
+  {
+    std::lock_guard<std::mutex> lock(updateProgressMutex);
+    latestUpdateProgress = {};
+  }
+
+  const auto release = *outcome.release;
+  const auto asset = *outcome.asset;
+  const auto checksumsAsset = outcome.checksumsAsset;
+  const bool isPortable = outcome.isPortable;
+  const auto exePath = kz::fs::path(kz::win::executablePath());
+  activeUpdateVersionLabel = L"v" + kz::widen(release.version);
+
+  updateProgressWindow = CreateDialogParamW(
+      GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_UPDATE_PROGRESS), window, updateProgressProcedure, 0);
+  if (updateProgressWindow) {
+    EnableWindow(window, FALSE);
+    ShowWindow(updateProgressWindow, SW_SHOW);
+  }
+
+  updateDownloadThread = std::thread([release, asset, checksumsAsset, isPortable, exePath, relaunch, closeAfter] {
+    auto res = std::make_unique<UpdateDownloadResult>();
+    res->relaunch = relaunch;
+    res->isPortable = isPortable;
+    res->closeAfter = closeAfter;
+    res->releaseUrl = release.htmlUrl.empty()
+        ? ("https://github.com/" + std::string(kz::updater::kGithubOwner) + "/" +
+           std::string(kz::updater::kGithubRepo) + "/releases/latest")
+        : release.htmlUrl;
+    try {
+      const auto destPath = kz::fs::temp_directory_path() / L"EoriniZip-updates" / kz::widen(asset.name);
+      res->downloadedPath = kz::win::updater::downloadReleaseAsset(
+          asset,
+          checksumsAsset,
+          destPath,
+          exePath,
+          updateCancelRequested,
+          [](const kz::win::updater::DownloadProgress& p) {
+            {
+              std::lock_guard<std::mutex> lock(updateProgressMutex);
+              latestUpdateProgress = p;
+            }
+            if (window && IsWindow(window)) {
+              PostMessageW(window, UpdateProgressMsg, 0, 0);
+            }
+          },
+          8);
+      res->success = true;
+    } catch (const kz::win::updater::UpdateCancelled&) {
+      res->cancelled = true;
+    } catch (const std::exception& e) {
+      res->errorMessage = e.what();
+    }
+    if (window && IsWindow(window)) {
+      PostMessageW(window, UpdateDownloadDone, 0, reinterpret_cast<LPARAM>(res.release()));
+    }
+  });
+}
+
+bool confirmAndStartUpdate(const kz::win::updater::CheckOutcome& outcome, UpdateTrigger trigger) {
+  if (!outcome.updateAvailable || !outcome.release.has_value() || !outcome.asset.has_value()) return false;
+  const auto& rel = *outcome.release;
+  const auto& asset = *outcome.asset;
+  const std::string sizeStr = asset.size > 0 ? (" (" + kz::updater::formatBytes(asset.size) + ")") : "";
+  const std::string notes = kz::updater::formatReleaseNotesPreview(rel.body);
+
+  std::wstring msg;
+  if (kz::ui::english) {
+    msg = (trigger == UpdateTrigger::Exit)
+        ? (L"A new version of EoriniZip (v" + kz::widen(rel.version) + L") is available.\nUpdate automatically before exiting?")
+        : (L"A new version of EoriniZip (v" + kz::widen(rel.version) + L") is available.\nUpdate automatically now?");
+    msg += L"\n\nCurrent: v" + kz::widen(outcome.currentVersion) + L"  →  Latest: v" + kz::widen(rel.version);
+    msg += L"\nPackage: " + kz::widen(asset.name + sizeStr);
+    msg += L"\n\nClick OK to download and install automatically.";
+    if (!notes.empty()) msg += L"\n\n[Release notes]\n" + kz::widen(notes);
+  } else {
+    msg = (trigger == UpdateTrigger::Exit)
+        ? (L"어린이zip 새 버전(v" + kz::widen(rel.version) + L")이 있습니다.\n종료 전 새로운 버전으로 자동 업데이트할까요?")
+        : (L"어린이zip 새 버전(v" + kz::widen(rel.version) + L")이 출시되었습니다.\n지금 새로운 버전으로 자동 업데이트할까요?");
+    msg += L"\n\n현재 버전: v" + kz::widen(outcome.currentVersion) + L"  →  최신 버전: v" + kz::widen(rel.version);
+    msg += L"\n다운로드 파일: " + kz::widen(asset.name + sizeStr);
+    msg += L"\n\n확인을 누르면 자동으로 다운로드하고 설치를 진행합니다.";
+    if (!notes.empty()) msg += L"\n\n[주요 변경 사항]\n" + kz::widen(notes);
+  }
+
+  const int answer = MessageBoxW(window, msg.c_str(), L"어린이zip 자동 업데이트", MB_OKCANCEL | MB_ICONINFORMATION);
+  if (answer != IDOK) return false;
+
+  startUpdateDownload(outcome, trigger != UpdateTrigger::Exit, trigger == UpdateTrigger::Exit);
+  return true;
+}
+
+void startUpdateCheck(UpdateTrigger trigger) {
+  if (updateDownloadRunning.load()) {
+    if (updateProgressWindow && IsWindow(updateProgressWindow)) SetForegroundWindow(updateProgressWindow);
+    return;
+  }
+  if (updateCheckRunning.load()) {
+    return;
+  }
+  if (updateCheckThread.joinable()) updateCheckThread.join();
+
+  updateCheckRunning.store(true);
+  const int timeoutMs = (trigger == UpdateTrigger::Exit) ? 3500 : 6500;
+  const auto exePath = kz::fs::path(kz::win::executablePath());
+  const std::string prevEtag = cachedReleaseEtag;
+  const auto prevRelease = cachedReleaseInfo;
+
+  updateCheckThread = std::thread([trigger, timeoutMs, exePath, prevEtag, prevRelease] {
+    auto payload = std::make_unique<UpdateCheckPayload>();
+    payload->trigger = trigger;
+    payload->outcome = kz::win::updater::checkLatestGitHubRelease(
+        kz::updater::kAppVersion, timeoutMs, exePath, prevEtag, prevRelease);
+    updateCheckRunning.store(false);
+    if (window && IsWindow(window)) {
+      PostMessageW(window, UpdateCheckDone, 0, reinterpret_cast<LPARAM>(payload.release()));
+    }
+  });
 }
 bool easyCryptFile(const kz::fs::path& file){auto ext=file.extension().wstring();return _wcsicmp(ext.c_str(),L".ezc")==0;}void command(int id) {
   if(id==Cancel){if(engine)engine->cancel();return;}
@@ -750,11 +957,11 @@ bool easyCryptFile(const kz::fs::path& file){auto ext=file.extension().wstring()
     if(id==NewAdminWindow){auto executable=kz::win::executablePath();ShellExecuteW(window,L"runas",executable.c_str(),nullptr,nullptr,SW_SHOWNORMAL);return;}
     if(id==ToggleTree){treeVisible=!treeVisible;preferences.showTree=treeVisible;if(!savePreferences())throw std::runtime_error("설정을 저장할 수 없습니다.");layout();return;}
     if(id==ToggleToolbar){preferences.showToolbar=!preferences.showToolbar;if(!savePreferences())throw std::runtime_error("설정을 저장할 수 없습니다.");layout();return;}
-    if(id==CheckUpdates){launchUpdateCheck(false);return;}
+    if(id==CheckUpdates){startUpdateCheck(UpdateTrigger::Manual);return;}
     if(id==ViewSettings){DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_SETTINGS),window,settingsProcedure,5);return;}
     if(id==Preferences||id==ColorSettings){DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_SETTINGS),window,settingsProcedure,id==ColorSettings?5:0);return;}
     if(id==Exit){SendMessageW(window,WM_CLOSE,0,0);return;}
-    if(id==About){MessageBoxW(window,L"어린이zip 0.5.10 · 네이티브 개발 버전\n\nZIP / 7Z / TAR 압축 및 해제\nALZ / EGG / RAR 해제, ZPAQ 압축·해제\nEasyCrypt 2.4 복호화\n\n분할 메뉴의 서비스 이름은 용량 프리셋이며 현재 서비스의 업로드 한도를 보장하지 않습니다.",L"어린이zip 정보",MB_OK);return;}
+    if(id==About){std::wstring aboutText=std::wstring(L"어린이zip ")+kz::updater::kAppVersionW+L" · 네이티브 버전\n\nZIP / 7Z / TAR 압축 및 해제\nALZ / EGG / RAR 해제, ZPAQ 압축·해제\nEasyCrypt 2.4 복호화\n\n분할 메뉴의 서비스 이름은 용량 프리셋이며 현재 서비스의 업로드 한도를 보장하지 않습니다.";MessageBoxW(window,aboutText.c_str(),L"어린이zip 정보",MB_OK);return;}
     if(id==Home){showHome(!home);return;}
     if(id==CloseArchive){archive.clear();archiveEntries.clear();visibleEntries.clear();currentFolder.clear();TreeView_DeleteAllItems(tree);ListView_DeleteAllItems(list);SetWindowTextW(pathText,L"");SetWindowTextW(password,L"");showHome(true);return;}
     if(id==Topmost){onTop=!onTop;SetWindowPos(window,onTop?HWND_TOPMOST:HWND_NOTOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE);return;}
@@ -1012,7 +1219,7 @@ LRESULT CALLBACK procedure(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
           }
         }catch(const std::exception& e){SetWindowTextW(statusText,kz::widen(e.what()).c_str());}
       }
-      if(preferences.checkUpdates&&argc<2)try{launchUpdateCheck(true);}catch(...){}
+      if(preferences.checkUpdates)startUpdateCheck(UpdateTrigger::Startup);
       if(argv)LocalFree(argv);return 0;
     }
     case WM_DROPFILES:{
@@ -1173,11 +1380,163 @@ LRESULT CALLBACK procedure(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         SetWindowTextW(progressWindow,((result->success?L"완료":L"중단")+std::wstring(L" · 소요 ")+durationText(elapsed)+L" - 어린이zip").c_str());
         SetDlgItemTextW(progressWindow,IDCANCEL,L"닫기");EnableWindow(GetDlgItem(progressWindow,IDCANCEL),TRUE);
         if(result->success&&(result->listing||(jobKind==1&&preferences.closeAfterCreate)||(jobKind==2&&preferences.closeAfterExtract)))SendMessageW(progressWindow,WM_CLOSE,0,0);
-      }return 0;
+      }
+      if(pendingStartupOutcome.has_value()&&!busy&&!checkingExitUpdate&&!allowDirectClose&&!updateDownloadRunning.load()){
+        auto pending=std::move(*pendingStartupOutcome);
+        pendingStartupOutcome.reset();
+        confirmAndStartUpdate(pending,UpdateTrigger::Startup);
+      }
+      return 0;
+    }
+    case UpdateCheckDone:{
+      std::unique_ptr<UpdateCheckPayload> payload(reinterpret_cast<UpdateCheckPayload*>(lp));
+      if(updateCheckThread.joinable())updateCheckThread.join();
+      if(!payload)return 0;
+      const auto& outcome=payload->outcome;
+      if(!outcome.etag.empty())cachedReleaseEtag=outcome.etag;
+      if(outcome.release.has_value())cachedReleaseInfo=outcome.release;
+
+      const UpdateTrigger effectiveTrigger=checkingExitUpdate?UpdateTrigger::Exit:payload->trigger;
+      if(effectiveTrigger==UpdateTrigger::Exit){
+        checkingExitUpdate=false;
+        pendingStartupOutcome.reset();
+        if(outcome.updateAvailable&&outcome.asset.has_value()){
+          if(confirmAndStartUpdate(outcome,UpdateTrigger::Exit))return 0;
+        }
+        allowDirectClose=true;
+        DestroyWindow(hwnd);
+        return 0;
+      }
+
+      if(effectiveTrigger==UpdateTrigger::Startup){
+        if(outcome.updateAvailable&&outcome.asset.has_value()){
+          if(busy){
+            pendingStartupOutcome=outcome;
+          }else{
+            confirmAndStartUpdate(outcome,UpdateTrigger::Startup);
+          }
+        }
+        return 0;
+      }
+
+      // Manual check (Help -> Check for updates...)
+      if(outcome.updateAvailable&&outcome.asset.has_value()){
+        confirmAndStartUpdate(outcome,UpdateTrigger::Manual);
+      }else if(outcome.updateAvailable&&outcome.release.has_value()){
+        std::wstring msg=kz::ui::english
+            ?(L"Version v"+kz::widen(outcome.release->version)+L" is available, but no Windows installation package was found in the release.")
+            :(L"새 버전(v"+kz::widen(outcome.release->version)+L")이 출시되었지만 Windows용 설치 파일이 릴리즈에 없습니다.");
+        MessageBoxW(hwnd,msg.c_str(),L"어린이zip 자동 업데이트",MB_OK|MB_ICONINFORMATION);
+      }else if(outcome.release.has_value()){
+        std::wstring msg=kz::ui::english
+            ?(L"You are already using the latest version (v"+kz::widen(outcome.currentVersion)+L").")
+            :(L"현재 최신 버전(v"+kz::widen(outcome.currentVersion)+L")을 사용 중입니다.");
+        MessageBoxW(hwnd,msg.c_str(),L"어린이zip 자동 업데이트",MB_OK|MB_ICONINFORMATION);
+      }else{
+        std::wstring errText=outcome.errorMessage.empty()
+            ?(kz::ui::english?L"Unable to retrieve release information from GitHub.":L"GitHub에서 릴리즈 정보를 가져올 수 없습니다.")
+            :(kz::ui::english?L"Failed to check for updates:\n":L"업데이트 확인에 실패했습니다:\n")+kz::widen(outcome.errorMessage);
+        MessageBoxW(hwnd,errText.c_str(),L"어린이zip 자동 업데이트",MB_OK|MB_ICONWARNING);
+      }
+      return 0;
+    }
+    case UpdateProgressMsg:{
+      if(!updateProgressWindow||!IsWindow(updateProgressWindow))return 0;
+      kz::win::updater::DownloadProgress p{};
+      {
+        std::lock_guard<std::mutex> lock(updateProgressMutex);
+        p=latestUpdateProgress;
+      }
+      const int permille=(p.totalBytes>0)?static_cast<int>(std::min<uint64_t>(1000,(p.receivedBytes*1000)/p.totalBytes)):0;
+      const int pct=permille/10;
+      SendDlgItemMessageW(updateProgressWindow,IDC_UPDATE_BAR,PBM_SETPOS,permille,0);
+      std::wstring statusLabel=kz::ui::english
+          ?(L"Downloading new version... ("+std::to_wstring(p.streamCount)+L"x streams)")
+          :(L"새 버전 다운로드 중... ("+std::to_wstring(p.streamCount)+L"스트림 병렬)");
+      std::string detail=p.totalBytes>0
+          ?(kz::updater::formatBytes(p.receivedBytes)+" / "+kz::updater::formatBytes(p.totalBytes)+
+            " · "+kz::updater::formatBytes(static_cast<uint64_t>(std::max(0.0,p.bytesPerSec)))+"/s · "+std::to_string(pct)+"%")
+          :(kz::updater::formatBytes(p.receivedBytes)+" · "+kz::updater::formatBytes(static_cast<uint64_t>(std::max(0.0,p.bytesPerSec)))+"/s");
+      SetDlgItemTextW(updateProgressWindow,IDC_UPDATE_STATUS,statusLabel.c_str());
+      SetDlgItemTextW(updateProgressWindow,IDC_UPDATE_DETAIL,kz::widen(detail).c_str());
+      return 0;
+    }
+    case UpdateDownloadDone:{
+      std::unique_ptr<UpdateDownloadResult> result(reinterpret_cast<UpdateDownloadResult*>(lp));
+      if(updateDownloadThread.joinable())updateDownloadThread.join();
+      updateDownloadRunning.store(false);
+      if(updateProgressWindow){
+        DestroyWindow(updateProgressWindow);
+        updateProgressWindow=nullptr;
+      }
+      EnableWindow(hwnd,TRUE);
+      SetActiveWindow(hwnd);
+      if(!result)return 0;
+
+      if(result->success){
+        try{
+          kz::win::updater::launchDeferredWindowsUpdate(
+              result->downloadedPath,
+              kz::fs::path(kz::win::executablePath()),
+              result->isPortable,
+              result->relaunch);
+          allowDirectClose=true;
+          DestroyWindow(hwnd);
+          return 0;
+        }catch(const std::exception& e){
+          result->success=false;
+          result->errorMessage=e.what();
+        }
+      }
+
+      if(result->cancelled){
+        SetWindowTextW(statusText,kz::ui::english?L"Update download cancelled.":L"업데이트 다운로드를 취소했습니다.");
+        if(result->closeAfter){
+          allowDirectClose=true;
+          DestroyWindow(hwnd);
+        }
+        return 0;
+      }
+
+      std::wstring errMsg=kz::ui::english
+          ?(L"An error occurred while downloading or preparing the update.\n\n"+kz::widen(result->errorMessage)+L"\n\nOpen the GitHub release page to download manually?")
+          :(L"업데이트 다운로드 또는 설치 준비 중 오류가 발생했습니다.\n\n"+kz::widen(result->errorMessage)+L"\n\nGitHub 릴리즈 페이지를 열어 직접 다운로드할까요?");
+      if(MessageBoxW(hwnd,errMsg.c_str(),L"어린이zip 자동 업데이트",MB_YESNO|MB_ICONERROR)==IDYES){
+        ShellExecuteW(hwnd,L"open",kz::widen(result->releaseUrl).c_str(),nullptr,nullptr,SW_SHOWNORMAL);
+      }
+      if(result->closeAfter){
+        allowDirectClose=true;
+        DestroyWindow(hwnd);
+      }
+      return 0;
     }
     case WM_GETMINMAXINFO:{auto info=reinterpret_cast<MINMAXINFO*>(lp);info->ptMinTrackSize={px(730),px(460)};return 0;}
-    case WM_CLOSE:if(busy){MessageBoxW(hwnd,L"작업을 취소한 뒤 창을 닫아 주세요.",L"어린이zip",MB_OK);return 0;}DestroyWindow(hwnd);return 0;
-    case WM_DESTROY:if(worker.joinable())worker.join();if(GetClipboardOwner()==window&&OpenClipboard(window)){EmptyClipboard();CloseClipboard();}for(const auto& root:clipboardRoots){std::error_code ec;kz::fs::remove_all(root,ec);}if(entryImages){ListView_SetImageList(list,nullptr,LVSIL_SMALL);TreeView_SetImageList(tree,nullptr,TVSIL_NORMAL);ImageList_Destroy(entryImages);entryImages=nullptr;}DeleteObject(font);DeleteObject(footerBrush);PostQuitMessage(0);return 0;
+    case WM_CLOSE:{
+      if(updateDownloadRunning.load()){
+        if(updateProgressWindow&&IsWindow(updateProgressWindow))SetForegroundWindow(updateProgressWindow);
+        return 0;
+      }
+      if(busy){MessageBoxW(hwnd,L"작업을 취소한 뒤 창을 닫아 주세요.",L"어린이zip",MB_OK);return 0;}
+      if(checkingExitUpdate)return 0;
+      if(!allowDirectClose&&preferences.checkUpdates){
+        checkingExitUpdate=true;
+        SetWindowTextW(statusText,kz::ui::english?L"Checking for updates before exit...":L"종료 전 최신 업데이트 확인 중...");
+        startUpdateCheck(UpdateTrigger::Exit);
+        return 0;
+      }
+      DestroyWindow(hwnd);
+      return 0;
+    }
+    case WM_DESTROY:{
+      updateCancelRequested.store(true);
+      if(worker.joinable())worker.join();
+      if(updateCheckThread.joinable())updateCheckThread.join();
+      if(updateDownloadThread.joinable())updateDownloadThread.join();
+      if(GetClipboardOwner()==window&&OpenClipboard(window)){EmptyClipboard();CloseClipboard();}
+      for(const auto& root:clipboardRoots){std::error_code ec;kz::fs::remove_all(root,ec);}
+      if(entryImages){ListView_SetImageList(list,nullptr,LVSIL_SMALL);TreeView_SetImageList(tree,nullptr,TVSIL_NORMAL);ImageList_Destroy(entryImages);entryImages=nullptr;}
+      DeleteObject(font);DeleteObject(footerBrush);PostQuitMessage(0);return 0;
+    }
   }
   return DefWindowProcW(hwnd,msg,wp,lp);
 }
@@ -1194,6 +1553,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show) {
   MSG msg;while(GetMessageW(&msg,nullptr,0,0)>0){
     // Preserve ordinary editing shortcuts in the password field.
     if(progressWindow&&IsDialogMessageW(progressWindow,&msg))continue;
+    if(updateProgressWindow&&IsDialogMessageW(updateProgressWindow,&msg))continue;
     bool editing=GetFocus()==password;
     if(msg.message==WM_KEYDOWN&&msg.wParam==VK_ESCAPE&&preferences.escape&&!editing){SendMessageW(main,WM_CLOSE,0,0);continue;}
     if((editing||!TranslateAcceleratorW(main,accelerators,&msg))&&!IsDialogMessageW(main,&msg)){TranslateMessage(&msg);DispatchMessageW(&msg);}

@@ -3,6 +3,7 @@
 #include "split_presets.hpp"
 #include "preferences.hpp"
 #include "ui_language.hpp"
+#include "auto_updater.hpp"
 #include <iostream>
 #include <fstream>
 #include <random>
@@ -80,6 +81,45 @@ int main(int argc,char** argv) {
     check(!kz::isSameOrInside(L"D:\\forkE\\excelparsing", L"D:\\forkE\\excelparsing\\dist"), "Parent directory is outside");
     check(!kz::isSameOrInside(L"C:\\Users\\Temp", L"D:\\forkE\\excelparsing\\dist"), "Different drive is outside");
 #endif
+    {
+      check(kz::updater::normalizeVersion(" v0.5.11 ") == "0.5.11", "Normalize version prefix");
+      check(kz::updater::isNewerVersion("v0.5.10", "0.5.9"), "Numeric minor/patch comparison");
+      check(kz::updater::isNewerVersion("v0.5.11", "0.5.10"), "Newer patch version");
+      check(!kz::updater::isNewerVersion("v0.5.10", "0.5.10"), "Equal version is not newer");
+      check(!kz::updater::isNewerVersion("v0.5.9", "0.5.10"), "Older version is not newer");
+      check(kz::updater::isNewerVersion("0.5.11", "0.5.11-rc1"), "Stable beats prerelease");
+      check(!kz::updater::isNewerVersion("invalid", "0.5.10"), "Invalid version rejected");
+
+      const std::string releaseJson = R"([
+        {"tag_name":"v0.5.12-beta1","draft":false,"prerelease":true,"assets":[]},
+        {"tag_name":"v0.5.11","name":"EoriniZip 0.5.11","html_url":"https://github.com/sjhdeux0114/EoriniZip/releases/tag/v0.5.11",
+         "body":"## \uc5c5\ub370\uc774\ud2b8\n- **\uc790\ub3d9 \uc5c5\ub370\uc774\ud2b8** \ucd94\uac00","draft":false,"prerelease":false,
+         "assets":[
+           {"name":"EoriniZip-0.5.11-windows-x64-setup.exe","size":5691597,"browser_download_url":"https://github.com/sjhdeux0114/EoriniZip/releases/download/v0.5.11/EoriniZip-0.5.11-windows-x64-setup.exe"},
+           {"name":"EoriniZip-0.5.11-windows-x64-portable.zip","size":5358146,"browser_download_url":"https://github.com/sjhdeux0114/EoriniZip/releases/download/v0.5.11/EoriniZip-0.5.11-windows-x64-portable.zip"},
+           {"name":"EoriniZip-0.5.11-macos-arm64.zip","size":4000000,"browser_download_url":"https://github.com/sjhdeux0114/EoriniZip/releases/download/v0.5.11/EoriniZip-0.5.11-macos-arm64.zip"},
+           {"name":"SHA256SUMS-0.5.11.txt","size":215,"browser_download_url":"https://github.com/sjhdeux0114/EoriniZip/releases/download/v0.5.11/SHA256SUMS-0.5.11.txt"},
+           {"name":"evil.exe","size":100,"browser_download_url":"https://evil.example/EoriniZip-0.5.11-windows-x64-setup.exe"}
+         ]}
+      ])";
+      auto rel = kz::updater::parseLatestReleaseJson(releaseJson);
+      check(rel.has_value() && rel->version == "0.5.11", "Parse latest stable release skipping prerelease");
+      auto winSetup = kz::updater::selectWindowsReleaseAsset(rel->assets, false);
+      check(winSetup.has_value() && winSetup->name == "EoriniZip-0.5.11-windows-x64-setup.exe", "Select Windows setup installer");
+      auto winPortable = kz::updater::selectWindowsReleaseAsset(rel->assets, true);
+      check(winPortable.has_value() && winPortable->name == "EoriniZip-0.5.11-windows-x64-portable.zip", "Select Windows portable zip");
+      auto macArm = kz::updater::selectMacReleaseAsset(rel->assets, "arm64");
+      check(macArm.has_value() && macArm->name == "EoriniZip-0.5.11-macos-arm64.zip", "Select macOS arm64 zip");
+      auto sums = kz::updater::selectChecksumsAsset(rel->assets);
+      check(sums.has_value() && sums->name == "SHA256SUMS-0.5.11.txt", "Select SHA256SUMS asset");
+      check(!kz::updater::isAllowedDownloadUrl("https://evil.example/EoriniZip-0.5.11-windows-x64-setup.exe"), "Reject untrusted host");
+      const std::string sumsText =
+          "2204ef78acc7d7be3ff02c9040bd6b2f49bb694f03fa154a87c3feee9f68137f  EoriniZip-0.5.11-windows-x64-setup.exe\n";
+      auto expectedHash = kz::updater::findExpectedSha256(sumsText, "EoriniZip-0.5.11-windows-x64-setup.exe");
+      check(expectedHash.has_value() && *expectedHash == "2204ef78acc7d7be3ff02c9040bd6b2f49bb694f03fa154a87c3feee9f68137f", "Parse SHA256SUMS line");
+      auto preview = kz::updater::formatReleaseNotesPreview(rel->body);
+      check(preview.find("업데이트") != std::string::npos && preview.find("**") == std::string::npos, "Decode unicode JSON & format notes preview");
+    }
     std::cout<<"Core unit checks passed\n";
     if(argc<2) {std::cout<<"Integration SKIPPED: supply full 7-Zip executable path\n"; return 0;}
     const char* testRoot=std::getenv("EORINIZIP_TEST_ROOT");

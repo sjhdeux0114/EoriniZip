@@ -3,16 +3,10 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths:
-      - '.github/workflows/windows-package.yml'
-      - 'CMakeLists.txt'
-      - 'native/**'
-      - 'packaging/installer/**'
-      - 'tools/**'
-      - 'third_party/**'
-      - 'tests/**'
+    tags:
+      - 'v*'
 permissions:
-  contents: read
+  contents: write
 jobs:
   package:
     runs-on: windows-latest
@@ -32,15 +26,76 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --config Release
       - run: ctest --test-dir build -C Release --output-on-failure
-      - name: Package Windows
+      - name: Package Windows (Setup + Portable + SHA256SUMS)
         shell: pwsh
         run: |
-          ./tools/package-windows.ps1 -BuildDirectory build/Release -Destination dist/EoriniZip-0.5.1
-          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DPackageDirectory="$PWD\dist\EoriniZip-0.5.1" packaging/installer/EoriniZip.iss
+          $cmake = Get-Content CMakeLists.txt -Raw
+          if ($cmake -notmatch 'project\(EoriniZip VERSION ([0-9.]+)') { throw 'Cannot parse project version from CMakeLists.txt' }
+          $ver = $Matches[1]
+          "APP_VERSION=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+          $pkgDir = "dist/EoriniZip-$ver"
+          if (Test-Path $pkgDir) { Remove-Item -Recurse -Force $pkgDir }
+          ./tools/package-windows.ps1 -BuildDirectory build/Release -Destination $pkgDir
+
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DPackageDirectory=$PWD\dist\EoriniZip-$ver" packaging/installer/EoriniZip.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $setupExe = "dist/EoriniZip-$ver-windows-x64-setup.exe"
+          $portableZip = "dist/EoriniZip-$ver-windows-x64-portable.zip"
+          if (Test-Path $portableZip) { Remove-Item -Force $portableZip }
+          Push-Location dist
+          & 7z a -tzip "EoriniZip-$ver-windows-x64-portable.zip" "EoriniZip-$ver" -mx=9
+          $zipCode = $LASTEXITCODE
+          Pop-Location
+          if ($zipCode -ne 0) { exit $zipCode }
+
+          $sumsPath = "dist/SHA256SUMS-$ver.txt"
+          $lines = @()
+          foreach ($f in @($setupExe, $portableZip)) {
+            $hash = (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash.ToLowerInvariant()
+            $name = Split-Path -Leaf $f
+            $lines += "$hash  $name"
+          }
+          [System.IO.File]::WriteAllText((Join-Path $PWD $sumsPath), ($lines -join "`n") + "`n", (New-Object System.Text.UTF8Encoding($false)))
+          Get-Content $sumsPath
       - uses: actions/upload-artifact@v4
         with:
-          name: EoriniZip-windows-installer
+          name: EoriniZip-${{ env.APP_VERSION }}-windows-x64
           path: |
-            dist/*.exe
-            release/*.exe
-          if-no-files-found: ignore
+            dist/EoriniZip-*-windows-x64-setup.exe
+            dist/EoriniZip-*-windows-x64-portable.zip
+            dist/SHA256SUMS-*.txt
+          if-no-files-found: error
+      - name: Publish GitHub Release on Tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $ver = $env:APP_VERSION
+          $setupExe = "dist/EoriniZip-$ver-windows-x64-setup.exe"
+          $portableZip = "dist/EoriniZip-$ver-windows-x64-portable.zip"
+          $sumsPath = "dist/SHA256SUMS-$ver.txt"
+          $notesFile = "docs/release-$ver.md"
+          $title = "어린이zip $ver · Windows x64"
+
+          $exists = $true
+          try { gh release view $tag *> $null; if ($LASTEXITCODE -ne 0) { $exists = $false } } catch { $exists = $false }
+
+          if ($exists) {
+            if (Test-Path $notesFile) {
+              gh release edit $tag --title $title --notes-file $notesFile
+            } else {
+              gh release edit $tag --title $title
+            }
+            gh release upload $tag $setupExe $portableZip $sumsPath --clobber
+          } else {
+            if (Test-Path $notesFile) {
+              gh release create $tag $setupExe $portableZip $sumsPath --title $title --notes-file $notesFile --latest
+            } else {
+              gh release create $tag $setupExe $portableZip $sumsPath --title $title --generate-notes --latest
+            }
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -2,8 +2,10 @@
 #include "core.hpp"
 #include "split_presets.hpp"
 #include "archive_name.hpp"
+#include "auto_updater.hpp"
 #include <memory>
 #include <functional>
+#include <unistd.h>
 static NSString* S(const std::string& s) { return [[[NSString alloc] initWithBytes:s.data() length:s.size() encoding:NSUTF8StringEncoding] precomposedStringWithCanonicalMapping] ?: @"Invalid UTF-8"; }
 @interface YellowHomeView : NSView
 @end
@@ -19,6 +21,8 @@ static NSString* S(const std::string& s) { return [[[NSString alloc] initWithByt
   std::vector<kz::Entry> entries;
   kz::fs::path archive;
   BOOL busy;
+  BOOL updating;
+  BOOL exitUpdateChecked;
 }
 @property NSWindow* window;
 @property NSTableView* table;
@@ -42,7 +46,7 @@ static NSString* S(const std::string& s) { return [[[NSString alloc] initWithByt
   self.window.title=@"어린이zip"; self.window.minSize=NSMakeSize(1000,620); self.window.delegate=self;
   self.controls=[NSMutableArray array];
   NSImageView* logo=[[NSImageView alloc] initWithFrame:NSMakeRect(20,606,48,48)]; logo.image=NSApp.applicationIconImage; [self.window.contentView addSubview:logo];
-  [self label:@"어린이zip   |   Native Preview 0.5.1" frame:NSMakeRect(80,632,800,24)];
+  [self label:S(std::string("어린이zip   |   Native ") + kz::updater::kAppVersion) frame:NSMakeRect(80,632,800,24)];
   [self label:@"ZIP · 7Z · TAR / RAR 읽기 / ALZ · EGG 읽기 / ZPAQ" frame:NSMakeRect(80,606,850,24)];
   NSArray* titles=@[@"열기",@"파일 압축",@"폴더 압축",@"압축 풀기",@"검사",@"엔진 연결",@"취소",@"다시 읽기"];
   for(NSInteger i=0;i<8;i++) {
@@ -90,9 +94,181 @@ static NSString* S(const std::string& s) { return [[[NSString alloc] initWithByt
   NSMenuItem* viewItem=[[NSMenuItem alloc] initWithTitle:@"보기" action:nil keyEquivalent:@""];
   NSMenu* viewMenu=[[NSMenu alloc] initWithTitle:@"보기"];
   NSMenuItem* homeItem=[[NSMenuItem alloc] initWithTitle:@"시작 화면" action:@selector(showHome:) keyEquivalent:@"h"];
-  homeItem.target=self;[viewMenu addItem:homeItem];viewItem.submenu=viewMenu;[NSApp.mainMenu addItem:viewItem];
+  homeItem.target=self;[viewMenu addItem:homeItem];
+  NSMenuItem* updateItem=[[NSMenuItem alloc] initWithTitle:@"업데이트 확인..." action:@selector(manualCheckUpdates:) keyEquivalent:@""];
+  updateItem.target=self;[viewMenu addItem:updateItem];
+  viewItem.submenu=viewMenu;[NSApp.mainMenu addItem:viewItem];
   [self optionsChanged:nil];
   [self.window center]; [self.window makeKeyAndOrderFront:nil]; [NSApp activateIgnoringOtherApps:YES];
+  [self checkForUpdatesWithTrigger:@"startup" completion:nil];
+}
+- (void)manualCheckUpdates:(id)sender {
+  (void)sender;
+  [self checkForUpdatesWithTrigger:@"manual" completion:nil];
+}
+- (void)launchMacDeferredUpdate:(NSString*)zipPath relaunch:(BOOL)relaunch {
+  NSString* bundlePath = NSBundle.mainBundle.bundlePath;
+  if (![bundlePath hasSuffix:@".app"]) {
+    [[NSWorkspace sharedWorkspace] activateFileViewerSelectingURLs:@[[NSURL fileURLWithPath:zipPath]]];
+    return;
+  }
+  NSString* workDir = [zipPath stringByDeletingLastPathComponent];
+  NSString* stamp = [NSString stringWithFormat:@"%lld", (long long)(NSDate.date.timeIntervalSince1970 * 1000)];
+  NSString* scriptPath = [workDir stringByAppendingPathComponent:[NSString stringWithFormat:@"apply-update-%@.sh", stamp]];
+  NSString* stageDir = [workDir stringByAppendingPathComponent:[NSString stringWithFormat:@"stage-%@", stamp]];
+  auto shQuote = [](NSString* s) -> NSString* {
+    return [NSString stringWithFormat:@"'%@'", [s stringByReplacingOccurrencesOfString:@"'" withString:@"'\\''"]];
+  };
+  NSMutableArray<NSString*>* lines = [NSMutableArray arrayWithArray:@[
+    @"#!/bin/sh",
+    [NSString stringWithFormat:@"PID=%d", getpid()],
+    @"i=0",
+    @"while [ $i -lt 40 ]; do",
+    @"  kill -0 \"$PID\" 2>/dev/null || break",
+    @"  sleep 0.5",
+    @"  i=$((i + 1))",
+    @"done",
+    [NSString stringWithFormat:@"ZIP_PATH=%@", shQuote(zipPath)],
+    [NSString stringWithFormat:@"STAGE_DIR=%@", shQuote(stageDir)],
+    [NSString stringWithFormat:@"APP_PATH=%@", shQuote(bundlePath)],
+    @"rm -rf \"$STAGE_DIR\" && mkdir -p \"$STAGE_DIR\"",
+    @"/usr/bin/ditto -xk \"$ZIP_PATH\" \"$STAGE_DIR\" || exit 1",
+    @"NEW_APP=\"$STAGE_DIR/EoriniZip.app\"",
+    @"[ -d \"$NEW_APP\" ] || exit 1",
+    @"xattr -cr \"$NEW_APP\" 2>/dev/null || true",
+    @"BAK_PATH=\"${APP_PATH}.bak\"",
+    @"rm -rf \"$BAK_PATH\" 2>/dev/null || true",
+    @"if mv \"$APP_PATH\" \"$BAK_PATH\" 2>/dev/null && mv \"$NEW_APP\" \"$APP_PATH\" 2>/dev/null; then",
+    @"  rm -rf \"$BAK_PATH\" 2>/dev/null || true",
+    @"else",
+    @"  [ -d \"$BAK_PATH\" ] && [ ! -d \"$APP_PATH\" ] && mv \"$BAK_PATH\" \"$APP_PATH\" 2>/dev/null || true",
+    @"  open \"$STAGE_DIR\"",
+    @"  exit 0",
+    @"fi",
+    @"rm -rf \"$STAGE_DIR\" \"$ZIP_PATH\" 2>/dev/null || true"
+  ]];
+  if (relaunch) [lines addObject:@"open -n \"$APP_PATH\""];
+  [lines addObject:[NSString stringWithFormat:@"rm -f %@ 2>/dev/null || true", shQuote(scriptPath)]];
+  NSString* content = [[lines componentsJoinedByString:@"\n"] stringByAppendingString:@"\n"];
+  [content writeToFile:scriptPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
+  NSTask* task = [NSTask new];
+  task.executableURL = [NSURL fileURLWithPath:@"/bin/sh"];
+  task.arguments = @[scriptPath];
+  [task launchAndReturnError:nil];
+}
+- (void)downloadAndInstallAsset:(const kz::updater::ReleaseAsset&)asset
+                        version:(const std::string&)version
+                       relaunch:(BOOL)relaunch
+                     completion:(void (^)(BOOL startedUpdate))completion {
+  updating = YES;
+  self.status.stringValue = [NSString stringWithFormat:@"v%@ 업데이트 다운로드 중...", S(version)];
+  NSURL* url = [NSURL URLWithString:S(asset.downloadUrl)];
+  NSString* fileName = S(asset.name);
+  NSURLSessionDownloadTask* dl = [[NSURLSession sharedSession] downloadTaskWithURL:url
+      completionHandler:^(NSURL* location, NSURLResponse* response, NSError* error) {
+        (void)response;
+        if (error || !location) {
+          dispatch_async(dispatch_get_main_queue(), ^{
+            self->updating = NO;
+            self.status.stringValue = @"업데이트 다운로드에 실패했습니다.";
+            if (completion) completion(NO);
+          });
+          return;
+        }
+        NSString* dir = [NSTemporaryDirectory() stringByAppendingPathComponent:@"EoriniZip-updates"];
+        [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+        NSString* dest = [dir stringByAppendingPathComponent:fileName];
+        [NSFileManager.defaultManager removeItemAtPath:dest error:nil];
+        NSError* moveErr = nil;
+        [NSFileManager.defaultManager moveItemAtURL:location toURL:[NSURL fileURLWithPath:dest] error:&moveErr];
+        dispatch_async(dispatch_get_main_queue(), ^{
+          if (moveErr) {
+            self->updating = NO;
+            self.status.stringValue = @"업데이트 파일 저장에 실패했습니다.";
+            if (completion) completion(NO);
+            return;
+          }
+          [self launchMacDeferredUpdate:dest relaunch:relaunch];
+          self->exitUpdateChecked = YES;
+          self->updating = NO;
+          if (completion) completion(NO);
+          else [NSApp terminate:nil];
+        });
+      }];
+  [dl resume];
+}
+- (void)checkForUpdatesWithTrigger:(NSString*)trigger completion:(void (^)(BOOL startedUpdate))completion {
+  if (updating) { if (completion) completion(YES); return; }
+  BOOL isExit = [trigger isEqualToString:@"exit"];
+  BOOL isManual = [trigger isEqualToString:@"manual"];
+  NSURL* url = [NSURL URLWithString:@"https://api.github.com/repos/sjhdeux0114/EoriniZip/releases/latest"];
+  NSMutableURLRequest* req = [NSMutableURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:isExit ? 3.5 : 6.5];
+  [req setValue:@"application/vnd.github+json" forHTTPHeaderField:@"Accept"];
+  [req setValue:@"EoriniZip-AutoUpdater/0.5.11" forHTTPHeaderField:@"User-Agent"];
+  NSURLSessionDataTask* task = [[NSURLSession sharedSession] dataTaskWithRequest:req
+      completionHandler:^(NSData* data, NSURLResponse* response, NSError* error) {
+        (void)response;
+        std::optional<kz::updater::ReleaseInfo> rel;
+        if (!error && data && data.length > 0) {
+          std::string body(static_cast<const char*>(data.bytes), data.length);
+          rel = kz::updater::parseLatestReleaseJson(body);
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+          if (!rel) {
+            if (isManual) {
+              NSAlert* alert = [NSAlert new];
+              alert.messageText = @"업데이트 확인 실패";
+              alert.informativeText = @"GitHub에서 릴리즈 정보를 가져올 수 없습니다.";
+              [alert addButtonWithTitle:@"확인"];
+              [alert runModal];
+            }
+            if (completion) completion(NO);
+            return;
+          }
+          if (!kz::updater::isNewerVersion(rel->version, kz::updater::kAppVersion)) {
+            if (isManual) {
+              NSAlert* alert = [NSAlert new];
+              alert.messageText = @"최신 버전입니다";
+              alert.informativeText = [NSString stringWithFormat:@"현재 최신 버전(v%@)을 사용 중입니다.", S(kz::updater::kAppVersion)];
+              [alert addButtonWithTitle:@"확인"];
+              [alert runModal];
+            }
+            if (completion) completion(NO);
+            return;
+          }
+#if defined(__arm64__) || defined(__aarch64__)
+          const std::string arch = "arm64";
+#else
+          const std::string arch = "x86_64";
+#endif
+          auto asset = kz::updater::selectMacReleaseAsset(rel->assets, arch);
+          if (!asset) {
+            if (isManual) {
+              NSAlert* alert = [NSAlert new];
+              alert.messageText = @"업데이트 안내";
+              alert.informativeText = [NSString stringWithFormat:@"새 버전 v%@이 출시되었지만 macOS용 자동 설치 파일이 없습니다.", S(rel->version)];
+              [alert addButtonWithTitle:@"확인"];
+              [alert runModal];
+            }
+            if (completion) completion(NO);
+            return;
+          }
+          NSAlert* prompt = [NSAlert new];
+          prompt.messageText = isExit
+              ? [NSString stringWithFormat:@"어린이zip 새 버전(v%@)이 있습니다. 종료 전 자동 업데이트할까요?", S(rel->version)]
+              : [NSString stringWithFormat:@"어린이zip 새 버전(v%@)이 출시되었습니다. 지금 자동 업데이트할까요?", S(rel->version)];
+          prompt.informativeText = [NSString stringWithFormat:@"현재 버전: v%@ → 최신 버전: v%@\n다운로드 파일: %@",
+                                    S(kz::updater::kAppVersion), S(rel->version), S(asset->name)];
+          [prompt addButtonWithTitle:@"확인"];
+          [prompt addButtonWithTitle:@"취소"];
+          if ([prompt runModal] == NSAlertFirstButtonReturn) {
+            [self downloadAndInstallAsset:*asset version:rel->version relaunch:!isExit completion:completion];
+          } else {
+            if (completion) completion(NO);
+          }
+        });
+      }];
+  [task resume];
 }
 - (void)showHome:(id)sender { (void)sender; if(!busy)self.home.hidden=!self.home.hidden; }
 - (void)optionsChanged:(id)sender {
@@ -189,8 +365,19 @@ static NSString* S(const std::string& s) { return [[[NSString alloc] initWithByt
   if(action==3) {auto folders=[self chooseFolder:YES multiple:NO]; if(folders.empty())return; auto parent=folders[0]; [self run:[self,input,parent,secret]{return "해제 완료: "+engine->extract(input,parent,secret).u8string();}];}
   if(action==4) [self run:[self,input,secret]{engine->test(input,secret);return std::string("압축파일 검사 완료");}];
 }
-- (BOOL)windowShouldClose:(NSWindow*)sender { (void)sender; if(busy){self.status.stringValue=@"작업을 취소한 뒤 닫아 주세요.";return NO;}return YES; }
-- (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication*)sender { (void)sender; return busy?NSTerminateCancel:NSTerminateNow; }
+- (BOOL)windowShouldClose:(NSWindow*)sender { (void)sender; if(busy||updating){self.status.stringValue=@"작업을 취소한 뒤 닫아 주세요.";return NO;}return YES; }
+- (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication*)sender {
+  (void)sender;
+  if(busy||updating) return NSTerminateCancel;
+  if(!exitUpdateChecked) {
+    exitUpdateChecked = YES;
+    [self checkForUpdatesWithTrigger:@"exit" completion:^(BOOL startedUpdate) {
+      [NSApp replyToApplicationShouldTerminate:!startedUpdate];
+    }];
+    return NSTerminateLater;
+  }
+  return NSTerminateNow;
+}
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication*)sender { (void)sender; return YES; }
 @end
 int main() {

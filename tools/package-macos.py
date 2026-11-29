@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import platform
 import plistlib
+import re
 import shutil
 import subprocess
 import tempfile
@@ -48,10 +49,18 @@ def dependency_notices(destination, architecture):
     print(f"Collected {len(packages)} dependency notices", flush=True)
 
 
+def project_version():
+    cmake = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
+    match = re.search(r"project\(EoriniZip VERSION ([0-9.]+)", cmake)
+    if not match:
+        raise RuntimeError("Could not parse project version from CMakeLists.txt")
+    return match.group(1)
+
+
 def package(build, engine, destination, arch):
     if platform.system() != "Darwin":
         raise RuntimeError("Run packaging on macOS, not a cross-build host")
-    version = "0.5.1"
+    version = project_version()
     destination.mkdir(parents=True, exist_ok=True)
     stem = f"EoriniZip-{version}-macos-{arch}"
     # Private staging avoids carrying old package files into a new release.
@@ -107,7 +116,7 @@ def package(build, engine, destination, arch):
         test_binary = validation / "Contents" / "MacOS" / "core_tests"
         shutil.copy2(build / "core_tests", test_binary)
         run(test_binary, validation / "Contents" / "MacOS" / "7zz", ROOT / "third_party")
-        readme = ("어린이zip 0.5.1 — macOS 13 이상\n\n"
+        readme = (f"어린이zip {version} — macOS 13 이상\n\n"
                   "EoriniZip.app을 Applications로 드래그해 설치하세요.\n"
                   "7-Zip과 코덱이 포함되어 별도 엔진 설치가 필요하지 않습니다.\n"
                   "이 개발 빌드는 ad-hoc 서명이며 Apple Developer ID 서명/공증은 없습니다.\n"
@@ -118,7 +127,7 @@ def package(build, engine, destination, arch):
         zip_path = destination / f"{stem}.zip"
         dmg_path = destination / f"{stem}.dmg"
         run("ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", app, zip_path)
-        run("hdiutil", "create", "-volname", "EoriniZip 0.5.1", "-srcfolder", stage,
+        run("hdiutil", "create", "-volname", f"EoriniZip {version}", "-srcfolder", stage,
             "-format", "UDZO", "-ov", dmg_path)
         run("hdiutil", "verify", dmg_path)
         sums = []
