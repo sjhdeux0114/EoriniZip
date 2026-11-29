@@ -1423,15 +1423,15 @@ LRESULT CALLBACK procedure(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
       if(outcome.updateAvailable&&outcome.asset.has_value()){
         confirmAndStartUpdate(outcome,UpdateTrigger::Manual);
       }else if(outcome.updateAvailable&&outcome.release.has_value()){
-        std::wstring msg=kz::ui::english
+        std::wstring infoText=kz::ui::english
             ?(L"Version v"+kz::widen(outcome.release->version)+L" is available, but no Windows installation package was found in the release.")
             :(L"새 버전(v"+kz::widen(outcome.release->version)+L")이 출시되었지만 Windows용 설치 파일이 릴리즈에 없습니다.");
-        MessageBoxW(hwnd,msg.c_str(),L"어린이zip 자동 업데이트",MB_OK|MB_ICONINFORMATION);
+        MessageBoxW(hwnd,infoText.c_str(),L"어린이zip 자동 업데이트",MB_OK|MB_ICONINFORMATION);
       }else if(outcome.release.has_value()){
-        std::wstring msg=kz::ui::english
+        std::wstring infoText=kz::ui::english
             ?(L"You are already using the latest version (v"+kz::widen(outcome.currentVersion)+L").")
             :(L"현재 최신 버전(v"+kz::widen(outcome.currentVersion)+L")을 사용 중입니다.");
-        MessageBoxW(hwnd,msg.c_str(),L"어린이zip 자동 업데이트",MB_OK|MB_ICONINFORMATION);
+        MessageBoxW(hwnd,infoText.c_str(),L"어린이zip 자동 업데이트",MB_OK|MB_ICONINFORMATION);
       }else{
         std::wstring errText=outcome.errorMessage.empty()
             ?(kz::ui::english?L"Unable to retrieve release information from GitHub.":L"GitHub에서 릴리즈 정보를 가져올 수 없습니다.")

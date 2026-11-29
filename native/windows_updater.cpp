@@ -727,7 +727,7 @@ std::string getValidAuthenticodeThumbprint(const std::filesystem::path& filePath
   HCRYPTMSG hMsg = nullptr;
   if (!CryptQueryObject(CERT_QUERY_OBJECT_FILE,
                         wpath.c_str(),
-                        CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED_EMBEDDED,
+                        CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED_EMBED,
                         CERT_QUERY_FORMAT_FLAG_BINARY,
                         0,
                         nullptr,
