@@ -204,7 +204,7 @@ static NSString* S(const std::string& s) { return [[[NSString alloc] initWithByt
   NSURL* url = [NSURL URLWithString:@"https://api.github.com/repos/sjhdeux0114/EoriniZip/releases/latest"];
   NSMutableURLRequest* req = [NSMutableURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:isExit ? 3.5 : 6.5];
   [req setValue:@"application/vnd.github+json" forHTTPHeaderField:@"Accept"];
-  [req setValue:@"EoriniZip-AutoUpdater/0.5.12" forHTTPHeaderField:@"User-Agent"];
+  [req setValue:@"EoriniZip-AutoUpdater/0.5.13" forHTTPHeaderField:@"User-Agent"];
   NSURLSessionDataTask* task = [[NSURLSession sharedSession] dataTaskWithRequest:req
       completionHandler:^(NSData* data, NSURLResponse* response, NSError* error) {
         (void)response;

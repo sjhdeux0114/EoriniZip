@@ -1,4 +1,4 @@
-﻿#define AppVersion "0.5.12"
+﻿#define AppVersion "0.5.13"
 #define AppName "어린이zip"
 #define ReleaseId "{D04F21CE-490B-40EF-91BB-B5EAEE88A5B1}"
 #define TestId "{244F199B-6CB9-4FCF-B031-858B47F0276C}"
@@ -51,8 +51,8 @@ Source: "{#PackageDirectory}\*"; Excludes: "EoriniZipShell_v051.dll,EoriniZipMod
 #ifndef ModernShellSha256
 #define ModernShellSha256 GetSHA256OfFile(PackageDirectory + "\EoriniZipModernShell_v051.dll")
 #endif
-Source: "{#PackageDirectory}\EoriniZipShell_v051.dll"; DestDir: "{app}"; Flags: ignoreversion; Check: NeedsShellUpdate('EoriniZipShell_v051.dll', '{#ShellSha256}')
-Source: "{#PackageDirectory}\EoriniZipModernShell_v051.dll"; DestDir: "{app}"; Flags: ignoreversion; Check: NeedsShellUpdate('EoriniZipModernShell_v051.dll', '{#ModernShellSha256}')
+Source: "{#PackageDirectory}\EoriniZipShell_v051.dll"; DestDir: "{app}"; Flags: ignoreversion; Check: NeedsShellUpdate('EoriniZipShell_v051.dll', '{#ShellSha256}'); BeforeInstall: MoveLockedShellAside('EoriniZipShell_v051.dll')
+Source: "{#PackageDirectory}\EoriniZipModernShell_v051.dll"; DestDir: "{app}"; Flags: ignoreversion; Check: NeedsShellUpdate('EoriniZipModernShell_v051.dll', '{#ModernShellSha256}'); BeforeInstall: MoveLockedShellAside('EoriniZipModernShell_v051.dll')
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\EoriniZip.exe"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\EoriniZip.exe"; Tasks: desktopicon
@@ -62,6 +62,8 @@ Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile
 ; A matching, locked shell DLL may have been retained from the prior install.
 Type: files; Name: "{app}\EoriniZipShell_v051.dll"
 Type: files; Name: "{app}\EoriniZipModernShell_v051.dll"
+Type: files; Name: "{app}\EoriniZipShell_v051.dll.old*"
+Type: files; Name: "{app}\EoriniZipModernShell_v051.dll.old*"
 [Code]
 function HandlePreviousInstall(const AppId: String; Remove: Boolean): String;
 var
@@ -149,6 +151,50 @@ begin
     except
       Log('Could not read installed shell extension: ' + Path);
     end;
+end;
+
+procedure CleanupOldShellBackups(const Name: String);
+var
+  Dir: String;
+  FindRec: TFindRec;
+begin
+  Dir := ExpandConstant('{app}\');
+  if FindFirst(Dir + Name + '.old*', FindRec) then begin
+    try
+      repeat
+        if (FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY) = 0 then
+          DeleteFile(Dir + FindRec.Name);
+      until not FindNext(FindRec);
+    finally
+      FindClose(FindRec);
+    end;
+  end;
+end;
+
+procedure MoveLockedShellAside(const Name: String);
+var
+  Path, Backup: String;
+  Index: Integer;
+begin
+  CleanupOldShellBackups(Name);
+  Path := ExpandConstant('{app}\') + Name;
+  if not FileExists(Path) then Exit;
+  if DeleteFile(Path) then begin
+    Log('Deleted previous shell extension: ' + Path);
+    Exit;
+  end;
+  // Explorer may hold the previous shell DLL mapped in memory (DeleteFile error 5).
+  // Renaming a loaded DLL in the same directory succeeds without admin rights.
+  for Index := 0 to 99 do begin
+    Backup := Path + '.old.' + IntToStr(Index);
+    if not FileExists(Backup) then begin
+      if RenameFile(Path, Backup) then begin
+        Log('Moved locked shell extension aside: ' + Path + ' -> ' + Backup);
+        Exit;
+      end;
+    end;
+  end;
+  Log('Warning: could not delete or rename locked shell extension: ' + Path);
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);

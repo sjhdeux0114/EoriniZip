@@ -1,10 +1,10 @@
 <p align="center"><img src="assets/logo.png" width="160" alt="어린이zip 캐릭터"></p>
 
-# 어린이zip · EoriniZip 0.5.12
+# 어린이zip · EoriniZip 0.5.13
 
 Windows Win32 / macOS AppKit과 C++17 공통 코어로 만드는 무료 네이티브 압축 프로그램입니다.
 
-**0.5.12 릴리즈입니다. FocusOnCrypt(`.fef` / `.eee`) 암호화 파일의 네이티브 복호화(4 GiB 이상 대용량 스트리밍, HMAC-SHA256 무결성 검증, `fef:mft` 원본 수정 시각 복원)와 탐색기 우클릭 메뉴·파일 연결 지원을 추가했습니다.**
+**0.5.13 릴리즈입니다. 업그레이드 중 Windows 탐색기가 사용 중인 셸 확장 DLL(`EoriniZipShell_v051.dll`) 교체 시 발생하던 `DeleteFile 실패(코드 5)` 오류를 rename-aside 방식으로 해결했습니다.**
 
 ## 다운로드
 
@@ -17,6 +17,9 @@ Windows Win32 / macOS AppKit과 C++17 공통 코어로 만드는 무료 네이�
 Mac은 macOS 13 이상을 배포 대상으로 빌드했습니다. DMG에서 앱을 `Applications`로 옮겨 설치합니다. [전체 릴리즈·ZIP·체크섬 기록](https://github.com/sjhdeux0114/EoriniZip/releases)을 확인하세요. Mac은 ad-hoc 서명이며 Apple 공증은 없습니다.
 
 ## 업데이트 내역
+
+### 0.5.13 ([상세 기록](docs/release-0.5.13.md))
+- **탐색기 셸 DLL 잠금 오류 해결**: 업그레이드 중 `explorer.exe`에 로드된 이전 `EoriniZipShell_v051.dll` / `EoriniZipModernShell_v051.dll`을 `.old.*`로 이름 변경한 뒤 새 DLL을 설치하도록 개선하여 `DeleteFile 실패(코드 5)` 오류 없이 업그레이드됩니다.
 
 ### 0.5.12 ([상세 기록](docs/release-0.5.12.md))
 - **FocusOnCrypt(`.fef` / `.eee`) 복호화 지원**: Windows CNG(`bcrypt.dll`) / macOS `CommonCrypto` 기반 네이티브 FEF 복호화 엔진을 추가해 4 GiB 이상 대용량 파일의 스트리밍 복호화, HMAC-SHA256 무결성 검증, `fef:mft` 원본 수정 시각 복원을 지원합니다.
@@ -115,9 +118,9 @@ macOS에는 Xcode Command Line Tools, Rust와 전체 7zz가 필요합니다. Git
 첫 메뉴에는 DLL/레지스트리 외에 패키지 ID가 필요합니다. 설치 프로그램은 탐색기 메뉴 옵션을 선택하면 서명된 sparse MSIX를 등록하고 제거 시 등록도 해제합니다. 확장 DLL 이름은 버전별로 구분합니다. 기본 앱 연결은 강제로 바꾸지 않습니다.
 
 ```powershell
-./tools/package-windows.ps1 -BuildDirectory build -Destination dist/EoriniZip-0.5.12
-./tools/build-context-menu-package.ps1 -Directory dist/EoriniZip-0.5.12 -CertificateThumbprint <인증서 지문>
-& '<Inno Setup 6 경로>/ISCC.exe' /DPackageDirectory=C:\work\eorinizip\dist\EoriniZip-0.5.12 packaging/installer/EoriniZip.iss
+./tools/package-windows.ps1 -BuildDirectory build -Destination dist/EoriniZip-0.5.13
+./tools/build-context-menu-package.ps1 -Directory dist/EoriniZip-0.5.13 -CertificateThumbprint <인증서 지문>
+& '<Inno Setup 6 경로>/ISCC.exe' /DPackageDirectory=C:\work\eorinizip\dist\EoriniZip-0.5.13 packaging/installer/EoriniZip.iss
 ```
 
 인증서 Subject는 Publisher인 `CN=EoriniZip`과 일치해야 합니다. 일반 배포에는 신뢰된 코드 서명 인증서가 필요합니다. 이미 서명한 외부 MSIX는 패키징의 `-SignedContextMenuPackage`로 포함할 수 있습니다. **개인 키는 설치 파일·저장소에 포함하지 않습니다.**

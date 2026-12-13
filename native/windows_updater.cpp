@@ -28,7 +28,7 @@
 namespace kz::win::updater {
 namespace {
 
-constexpr const wchar_t* kUserAgent = L"EoriniZip-AutoUpdater/0.5.12";
+constexpr const wchar_t* kUserAgent = L"EoriniZip-AutoUpdater/0.5.13";
 constexpr const wchar_t* kReleaseUninstallKey =
     L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{D04F21CE-490B-40EF-91BB-B5EAEE88A5B1}_is1";
 constexpr size_t kIoChunkBytes = 256 * 1024;
@@ -1122,6 +1122,12 @@ std::wstring buildWindowsUpdateScript(const DeferredInstallOptions& opts) {
     ps << L"    if (($f.Name -ieq 'EoriniZipShell_v051.dll' -or $f.Name -ieq 'EoriniZipModernShell_v051.dll') -and (Test-Path -LiteralPath $dst)) {\r\n";
     ps << L"      try {\r\n";
     ps << L"        if ((Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash -eq (Get-FileHash -LiteralPath $dst -Algorithm SHA256).Hash) { continue }\r\n";
+    ps << L"      } catch {}\r\n";
+    ps << L"      Get-ChildItem -LiteralPath $dstDir -Filter ($f.Name + '.old*') -File -ErrorAction SilentlyContinue | ForEach-Object {\r\n";
+    ps << L"        Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue\r\n";
+    ps << L"      }\r\n";
+    ps << L"      try {\r\n";
+    ps << L"        Move-Item -LiteralPath $dst -Destination ($dst + '.old.' + [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) -Force -ErrorAction Stop\r\n";
     ps << L"      } catch {}\r\n";
     ps << L"    }\r\n";
     ps << L"    $copied = $false\r\n";
