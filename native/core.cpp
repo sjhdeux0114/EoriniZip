@@ -1,5 +1,6 @@
 #include "core.hpp"
 #include "archive_name.hpp"
+#include "fef_decrypt.hpp"
 #include <algorithm>
 #include <cctype>
 #include <map>
@@ -199,7 +200,8 @@ static fs::path freshDirectory(const fs::path& parent) {
 }
 std::vector<Entry> Engine::list(const fs::path& archive, const std::string& password) {
   auto ext = archive.extension().u8string(); std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c){return static_cast<char>(std::tolower(c));});
-  if (ext == ".ezc") throw std::runtime_error("도구 메뉴의 EasyCrypt 파일 해제를 사용하세요.");
+  if (ext == ".ezc") throw std::runtime_error("도구 메뉴의 EasyCrypt / FEF 파일 해제를 사용하세요.");
+  if (ext == ".fef" || ext == ".eee") throw std::runtime_error("도구 메뉴의 EasyCrypt / FEF 파일 해제를 사용하세요.");
   if(ext==".alz"||ext==".egg"||ext==".zpaq"){
     passwordCheck(password);
     std::vector<std::string> args;
@@ -396,7 +398,12 @@ void Engine::setComment(const fs::path& input,const std::string& value,const std
   }catch(...){std::error_code ec;fs::remove_all(staging,ec);throw;}
 }
 bool isSameOrInside(const fs::path& candidate, const fs::path& directory) {
-  auto relative=fs::weakly_canonical(candidate).lexically_relative(fs::weakly_canonical(directory));
+  std::error_code ec1, ec2;
+  auto c = fs::weakly_canonical(candidate, ec1);
+  if (ec1) c = candidate.lexically_normal();
+  auto d = fs::weakly_canonical(directory, ec2);
+  if (ec2) d = directory.lexically_normal();
+  auto relative=c.lexically_relative(d);
   return !relative.empty()&&!relative.is_absolute()&&*relative.begin()!=fs::path("..");
 }
 fs::path Engine::create(const Options& o, const fs::path& output, const std::vector<fs::path>& inputs) {
@@ -483,6 +490,33 @@ std::vector<fs::path> Engine::extractEach(const std::vector<fs::path>& inputs,co
   try{
     const auto decoded=staging/name;
     run({fs::absolute(input).u8string(),password,"--output",fs::absolute(decoded).u8string()},codec("easycrab"),2);
+    if(cancelled_)throw std::runtime_error("Operation cancelled.");
+    fs::path output;
+    for(unsigned n=0;n<10000;++n){auto candidate=numbered(parent/name,n);if(!fs::exists(candidate)){output=candidate;break;}}
+    if(output.empty())throw std::runtime_error("사용 가능한 출력 이름이 없습니다.");
+    moveExclusive(decoded,output);std::error_code ec;fs::remove(staging,ec);return output;
+  }catch(...){std::error_code ec;fs::remove_all(staging,ec);throw;}
+}fs::path Engine::decryptFef(const fs::path& input,const fs::path& parent,const std::string& password) {
+  passwordCheck(password);
+  if(password.empty())throw std::runtime_error("비밀번호를 입력하세요.");
+  const auto ext=archiveExtension(input);
+  if((ext!=".fef"&&ext!=".eee")||!fs::is_regular_file(input))throw std::runtime_error("FocusOnCrypt(.fef / .eee) 파일을 선택하세요.");
+  if(!fs::is_directory(parent))throw std::runtime_error("대상 폴더가 존재하지 않습니다.");
+  const auto name=input.stem();
+  if(name.empty()||name=="."||name=="..")throw std::runtime_error("잘못된 출력 파일 이름입니다.");
+  {
+    std::error_code ec;
+    const auto inputSize=fs::file_size(input,ec);
+    const auto freeSpace=fs::space(parent,ec);
+    if(!ec&&inputSize>freeSpace.available)throw std::runtime_error("대상 드라이브의 여유 공간이 부족합니다.");
+  }
+  auto staging=freshDirectory(parent);
+  try{
+    const auto decoded=staging/name;
+    cancelled_=false;
+    phase_=2;
+    progress_=0;
+    fef::decryptFile(fs::absolute(input),fs::absolute(decoded),password,cancelled_,[this](int p){progress_.store(p);});
     if(cancelled_)throw std::runtime_error("Operation cancelled.");
     fs::path output;
     for(unsigned n=0;n<10000;++n){auto candidate=numbered(parent/name,n);if(!fs::exists(candidate)){output=candidate;break;}}

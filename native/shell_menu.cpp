@@ -80,7 +80,7 @@ public:
         commandCount=3;
         const bool archives=std::all_of(paths.begin(),paths.end(),[](const auto& path){
           auto ext=path.extension().wstring();std::transform(ext.begin(),ext.end(),ext.begin(),[](wchar_t c){return static_cast<wchar_t>(towlower(c));});
-          return ext==L".zip"||ext==L".7z"||ext==L".rar"||ext==L".tar"||ext==L".gz"||ext==L".bz2"||ext==L".xz"||ext==L".alz"||ext==L".egg"||ext==L".zpaq"||ext==L".001"||ext==L".cab"||ext==L".iso"||ext==L".wim";
+          return ext==L".zip"||ext==L".7z"||ext==L".rar"||ext==L".tar"||ext==L".gz"||ext==L".bz2"||ext==L".xz"||ext==L".alz"||ext==L".egg"||ext==L".zpaq"||ext==L".001"||ext==L".cab"||ext==L".iso"||ext==L".wim"||ext==L".ezc"||ext==L".fef"||ext==L".eee";
         });
         if(archives&&last-first>=3){
           if(!InsertMenuW(menu,index+3,MF_BYPOSITION|MF_STRING,first+3,L"각각 풀기"))return E_FAIL;

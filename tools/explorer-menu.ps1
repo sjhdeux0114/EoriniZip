@@ -1,11 +1,11 @@
-param(
+﻿param(
   [ValidateSet('Install','Uninstall')][string]$Action = 'Install',
   [string]$Executable = (Join-Path (Split-Path -Parent $PSScriptRoot) 'build\EoriniZip.exe')
 )
 $ErrorActionPreference='Stop'
 $base='Software\Classes'
 $clsid='{5B30EB48-528D-446B-B18E-BB516C5B902F}'
-$extensions=@('.zip','.7z','.rar','.tar','.gz','.bz2','.xz','.001','.alz','.egg','.zpaq','.ezc')
+$extensions=@('.zip','.7z','.rar','.tar','.gz','.bz2','.xz','.001','.alz','.egg','.zpaq','.ezc','.fef','.eee')
 function Verb([string]$path,[string]$label,[string]$mode) {
   $key=[Microsoft.Win32.Registry]::CurrentUser.CreateSubKey("$base\$path")
   try {

@@ -19,7 +19,7 @@ inline void registryString(const std::wstring& path,const wchar_t* name,const st
   RegCloseKey(key);if(status!=ERROR_SUCCESS)throw std::runtime_error("사용자 설정을 저장할 수 없습니다.");
 }
 inline const std::vector<std::wstring>& extensions(){
-  static const std::vector<std::wstring> list={L".zip",L".7z",L".rar",L".tar",L".gz",L".bz2",L".xz",L".cab",L".iso",L".wim",L".001",L".alz",L".egg",L".zpaq",L".ezc"};return list;
+  static const std::vector<std::wstring> list={L".zip",L".7z",L".rar",L".tar",L".gz",L".bz2",L".xz",L".cab",L".iso",L".wim",L".001",L".alz",L".egg",L".zpaq",L".ezc",L".fef",L".eee"};return list;
 }
 inline bool associated(const std::wstring& ext){
   DWORD size=0;return RegGetValueW(HKEY_CURRENT_USER,(L"Software\\Classes\\"+ext+L"\\OpenWithProgids").c_str(),L"EoriniZip.Archive",RRF_RT_ANY,nullptr,nullptr,&size)==ERROR_SUCCESS;

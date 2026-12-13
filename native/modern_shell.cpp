@@ -30,7 +30,7 @@ static std::vector<std::filesystem::path> selection(IShellItemArray* items){
 }
 static bool isArchive(const std::filesystem::path& p){
  auto e=p.extension().wstring();std::transform(e.begin(),e.end(),e.begin(),[](wchar_t c){return static_cast<wchar_t>(towlower(c));});
- for(auto ext:{L".zip",L".7z",L".rar",L".tar",L".gz",L".bz2",L".xz",L".alz",L".egg",L".zpaq",L".001",L".cab",L".iso",L".wim"})if(e==ext)return true;
+ for(auto ext:{L".zip",L".7z",L".rar",L".tar",L".gz",L".bz2",L".xz",L".alz",L".egg",L".zpaq",L".001",L".cab",L".iso",L".wim",L".ezc",L".fef",L".eee"})if(e==ext)return true;
  return false;
 }
 static bool archiveSelection(IShellItemArray* items,const std::vector<std::filesystem::path>& paths){

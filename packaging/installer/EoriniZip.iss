@@ -1,4 +1,4 @@
-﻿#define AppVersion "0.5.11"
+﻿#define AppVersion "0.5.12"
 #define AppName "어린이zip"
 #define ReleaseId "{D04F21CE-490B-40EF-91BB-B5EAEE88A5B1}"
 #define TestId "{244F199B-6CB9-4FCF-B031-858B47F0276C}"
@@ -320,3 +320,21 @@ Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.ezc\shell\EoriniZi
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.ezc\shell\EoriniZip.ExtractSmart"; ValueType: string; ValueName: ""; ValueData: "알아서 풀기 (어린이zip)"; Flags: uninsdeletekey; Tasks: explorer
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.ezc\shell\EoriniZip.ExtractSmart"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\EoriniZip.exe"",0"; Tasks: explorer
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.ezc\shell\EoriniZip.ExtractSmart\command"; ValueType: string; ValueName: ""; ValueData: """{app}\EoriniZip.exe"" --extract-smart ""%1"""; Tasks: explorer
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.fef\shell\EoriniZip.Open"; ValueType: string; ValueName: ""; ValueData: "어린이zip으로 압축 풀기"; Flags: uninsdeletekey; Tasks: explorer
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.fef\shell\EoriniZip.Open"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\EoriniZip.exe"",0"; Tasks: explorer
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.fef\shell\EoriniZip.Open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\EoriniZip.exe"" --extract-here ""%1"""; Tasks: explorer
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.fef\shell\EoriniZip.Extract"; ValueType: string; ValueName: ""; ValueData: "어린이zip으로 새 폴더에 풀기"; Flags: uninsdeletekey; Tasks: explorer
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.fef\shell\EoriniZip.Extract"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\EoriniZip.exe"",0"; Tasks: explorer
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.fef\shell\EoriniZip.Extract\command"; ValueType: string; ValueName: ""; ValueData: """{app}\EoriniZip.exe"" --extract-folder ""%1"""; Tasks: explorer
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.fef\shell\EoriniZip.ExtractSmart"; ValueType: string; ValueName: ""; ValueData: "알아서 풀기 (어린이zip)"; Flags: uninsdeletekey; Tasks: explorer
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.fef\shell\EoriniZip.ExtractSmart"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\EoriniZip.exe"",0"; Tasks: explorer
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.fef\shell\EoriniZip.ExtractSmart\command"; ValueType: string; ValueName: ""; ValueData: """{app}\EoriniZip.exe"" --extract-smart ""%1"""; Tasks: explorer
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.eee\shell\EoriniZip.Open"; ValueType: string; ValueName: ""; ValueData: "어린이zip으로 압축 풀기"; Flags: uninsdeletekey; Tasks: explorer
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.eee\shell\EoriniZip.Open"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\EoriniZip.exe"",0"; Tasks: explorer
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.eee\shell\EoriniZip.Open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\EoriniZip.exe"" --extract-here ""%1"""; Tasks: explorer
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.eee\shell\EoriniZip.Extract"; ValueType: string; ValueName: ""; ValueData: "어린이zip으로 새 폴더에 풀기"; Flags: uninsdeletekey; Tasks: explorer
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.eee\shell\EoriniZip.Extract"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\EoriniZip.exe"",0"; Tasks: explorer
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.eee\shell\EoriniZip.Extract\command"; ValueType: string; ValueName: ""; ValueData: """{app}\EoriniZip.exe"" --extract-folder ""%1"""; Tasks: explorer
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.eee\shell\EoriniZip.ExtractSmart"; ValueType: string; ValueName: ""; ValueData: "알아서 풀기 (어린이zip)"; Flags: uninsdeletekey; Tasks: explorer
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.eee\shell\EoriniZip.ExtractSmart"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\EoriniZip.exe"",0"; Tasks: explorer
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.eee\shell\EoriniZip.ExtractSmart\command"; ValueType: string; ValueName: ""; ValueData: """{app}\EoriniZip.exe"" --extract-smart ""%1"""; Tasks: explorer

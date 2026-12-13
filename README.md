@@ -1,10 +1,10 @@
 <p align="center"><img src="assets/logo.png" width="160" alt="어린이zip 캐릭터"></p>
 
-# 어린이zip · EoriniZip 0.5.11
+# 어린이zip · EoriniZip 0.5.12
 
 Windows Win32 / macOS AppKit과 C++17 공통 코어로 만드는 무료 네이티브 압축 프로그램입니다.
 
-**0.5.11 릴리즈입니다. 프로그램 시작·종료 시 GitHub Releases 자동 업데이트(8스트림 병렬 다운로드 + 안전한 종료 후 자동 설치)를 추가하고 README 문서의 한글 인코딩 및 업데이트 내역을 정비했습니다.**
+**0.5.12 릴리즈입니다. FocusOnCrypt(`.fef` / `.eee`) 암호화 파일의 네이티브 복호화(4 GiB 이상 대용량 스트리밍, HMAC-SHA256 무결성 검증, `fef:mft` 원본 수정 시각 복원)와 탐색기 우클릭 메뉴·파일 연결 지원을 추가했습니다.**
 
 ## 다운로드
 
@@ -17,6 +17,10 @@ Windows Win32 / macOS AppKit과 C++17 공통 코어로 만드는 무료 네이�
 Mac은 macOS 13 이상을 배포 대상으로 빌드했습니다. DMG에서 앱을 `Applications`로 옮겨 설치합니다. [전체 릴리즈·ZIP·체크섬 기록](https://github.com/sjhdeux0114/EoriniZip/releases)을 확인하세요. Mac은 ad-hoc 서명이며 Apple 공증은 없습니다.
 
 ## 업데이트 내역
+
+### 0.5.12 ([상세 기록](docs/release-0.5.12.md))
+- **FocusOnCrypt(`.fef` / `.eee`) 복호화 지원**: Windows CNG(`bcrypt.dll`) / macOS `CommonCrypto` 기반 네이티브 FEF 복호화 엔진을 추가해 4 GiB 이상 대용량 파일의 스트리밍 복호화, HMAC-SHA256 무결성 검증, `fef:mft` 원본 수정 시각 복원을 지원합니다.
+- **UI·탐색기 통합**: 열기·드래그 앤 드롭·도구 메뉴·Windows 탐색기 우클릭 메뉴 및 파일 연결에 `.fef` / `.eee`를 추가했습니다.
 
 ### 0.5.11 ([상세 기록](docs/release-0.5.11.md))
 - **자동 업데이트(시작·종료·수동 확인)**: 프로그램 시작 및 종료 시 GitHub Releases의 최신 버전을 확인하고, 새 버전이 있으면 확인 메시지 박스를 표시해 사용자가 **확인**을 누르면 자동으로 다운로드 및 설치를 진행합니다.
@@ -63,7 +67,7 @@ Mac은 macOS 13 이상을 배포 대상으로 빌드했습니다. DMG에서 앱�
 - ZIP / 7Z / TAR / ZPAQ 생성·목록·해제·검사. ZIP AES-256, 7Z 파일명 암호화, ZIP/7Z 분할 생성.
 - GZIP / BZIP2 / XZ 단일 파일 압축. 폴더는 먼저 TAR로 저장합니다. WIM 비압축 저장, Windows용 7Z SFX 자체 해제 EXE 생성(비분할 7Z)을 지원합니다.
 - 폴더 하나의 내용으로 비부팅 ISO 생성. Windows는 IMAPI2FS로 ISO9660/Joliet/UDF를 기록하며 macOS는 시스템 `hdiutil`을 사용합니다.
-- RAR / ALZ / EGG 읽기·해제, EasyCrypt 2.4 복호화. 전용 Rust ALZ/EGG 코덱과 ZPAQ 엔진 포함. RAR·ALZ·EGG 생성과 AESLocker는 지원하지 않습니다.
+- RAR / ALZ / EGG 읽기·해제, EasyCrypt 2.4 및 FocusOnCrypt(`.fef` / `.eee`) 복호화. 전용 Rust ALZ/EGG 코덱과 ZPAQ 엔진 포함. RAR·ALZ·EGG 생성과 AESLocker는 지원하지 않습니다.
 - **macOS의 NFD 한글 이름을 해제 결과에서 NFC로 조합합니다.** 원래 내부 이름은 엔진 선택·수정에 사용하고 Windows 목록·트리는 조합한 이름을 표시합니다. 악센트 문자도 정규화하며 정규화·대소문자 비교 후 충돌하는 이름은 거부합니다.
 - 기존 파일은 보존합니다. 같은 파일은 `(1)`, `(2)`를 붙이고 폴더 충돌은 폴더 전체를 새 이름으로 저장합니다. 선택 해제, 알아서 풀기, 각각 압축/해제를 지원합니다.
 
@@ -111,9 +115,9 @@ macOS에는 Xcode Command Line Tools, Rust와 전체 7zz가 필요합니다. Git
 첫 메뉴에는 DLL/레지스트리 외에 패키지 ID가 필요합니다. 설치 프로그램은 탐색기 메뉴 옵션을 선택하면 서명된 sparse MSIX를 등록하고 제거 시 등록도 해제합니다. 확장 DLL 이름은 버전별로 구분합니다. 기본 앱 연결은 강제로 바꾸지 않습니다.
 
 ```powershell
-./tools/package-windows.ps1 -BuildDirectory build -Destination dist/EoriniZip-0.5.11
-./tools/build-context-menu-package.ps1 -Directory dist/EoriniZip-0.5.11 -CertificateThumbprint <인증서 지문>
-& '<Inno Setup 6 경로>/ISCC.exe' /DPackageDirectory=C:\work\eorinizip\dist\EoriniZip-0.5.11 packaging/installer/EoriniZip.iss
+./tools/package-windows.ps1 -BuildDirectory build -Destination dist/EoriniZip-0.5.12
+./tools/build-context-menu-package.ps1 -Directory dist/EoriniZip-0.5.12 -CertificateThumbprint <인증서 지문>
+& '<Inno Setup 6 경로>/ISCC.exe' /DPackageDirectory=C:\work\eorinizip\dist\EoriniZip-0.5.12 packaging/installer/EoriniZip.iss
 ```
 
 인증서 Subject는 Publisher인 `CN=EoriniZip`과 일치해야 합니다. 일반 배포에는 신뢰된 코드 서명 인증서가 필요합니다. 이미 서명한 외부 MSIX는 패키징의 `-SignedContextMenuPackage`로 포함할 수 있습니다. **개인 키는 설치 파일·저장소에 포함하지 않습니다.**

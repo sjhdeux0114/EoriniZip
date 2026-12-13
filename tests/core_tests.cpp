@@ -1,5 +1,6 @@
 #include "core.hpp"
 #include "archive_name.hpp"
+#include "fef_decrypt.hpp"
 #include "split_presets.hpp"
 #include "preferences.hpp"
 #include "ui_language.hpp"
@@ -119,6 +120,81 @@ int main(int argc,char** argv) {
       check(expectedHash.has_value() && *expectedHash == "2204ef78acc7d7be3ff02c9040bd6b2f49bb694f03fa154a87c3feee9f68137f", "Parse SHA256SUMS line");
       auto preview = kz::updater::formatReleaseNotesPreview(rel->body);
       check(preview.find("업데이트") != std::string::npos && preview.find("**") == std::string::npos, "Decode unicode JSON & format notes preview");
+    }
+    {
+      // FocusOnCrypt FEF (.fef / .eee) unit tests
+      auto fefRoot = kz::fs::temp_directory_path() / ("eorinizip-fef-test-" + std::to_string(std::random_device{}()));
+      kz::fs::create_directory(fefRoot);
+      try {
+        kz::Engine fefEngine(fefRoot / "dummy-7z");
+        const uint64_t expectedMft = 0x01DD75B5AC4E2FC9ULL;  // 2026-11-16T10:31:43.1318473Z
+        const std::vector<std::pair<std::string, std::vector<uint8_t>>> cases = {
+            {"empty.bin.fef", {}},
+            {"one.txt.eee", {'A'}},
+            {"block16.bin.fef", {0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15}},
+            {"block17.bin.eee", {0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16}},
+            {"large.dat.fef", std::vector<uint8_t>(300 * 1024 + 5, 0x5A)},
+        };
+        const std::string pw = u8"비밀번호1234!";
+        for (const auto& item : cases) {
+          auto encPath = fefRoot / item.first;
+          kz::fef::encryptForTest(encPath, item.second, pw, expectedMft);
+          check(kz::fef::isFefMagic(encPath), "FEF magic detection");
+          auto outDir = fefRoot / ("out-" + item.first);
+          kz::fs::create_directory(outDir);
+          auto decoded = fefEngine.decryptFef(encPath, outDir, pw);
+          check(kz::fs::is_regular_file(decoded), "FEF decrypted file exists");
+          check(kz::fs::file_size(decoded) == item.second.size(), "FEF decrypted size matches");
+          std::ifstream actualStream(decoded, std::ios::binary);
+          std::vector<uint8_t> actual((std::istreambuf_iterator<char>(actualStream)), {});
+          check(actual == item.second, "FEF decrypted bytes match exactly");
+#ifdef _WIN32
+          {
+            HANDLE hf = CreateFileW(decoded.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            check(hf != INVALID_HANDLE_VALUE, "Open decrypted FEF for timestamp check");
+            FILETIME ftWrite{};
+            check(GetFileTime(hf, nullptr, nullptr, &ftWrite) != 0, "Read decrypted FEF write time");
+            CloseHandle(hf);
+            uint64_t gotMft = (static_cast<uint64_t>(ftWrite.dwHighDateTime) << 32) | ftWrite.dwLowDateTime;
+            check(gotMft == expectedMft, "FEF fef:mft modified timestamp restored");
+          }
+#endif
+          // No-overwrite check
+          auto decodedAgain = fefEngine.decryptFef(encPath, outDir, pw);
+          check(decodedAgain != decoded && kz::fs::exists(decodedAgain), "FEF decryption never overwrites");
+        }
+        // Negative tests: wrong password, corrupt header HMAC, corrupt payload HMAC, truncated
+        auto sampleEnc = fefRoot / "block17.bin.eee";
+        auto badOut = fefRoot / "bad-out";
+        kz::fs::create_directory(badOut);
+        rejects([&] { fefEngine.decryptFef(sampleEnc, badOut, "wrong-password"); });
+        check(kz::fs::is_empty(badOut), "FEF wrong password leaves no output");
+
+        auto corruptHdr = fefRoot / "corrupt-hdr.fef";
+        kz::fs::copy_file(sampleEnc, corruptHdr);
+        { std::fstream f(corruptHdr, std::ios::in | std::ios::out | std::ios::binary); f.seekg(60); char c = 0; f.get(c); c ^= 1; f.seekp(60); f.put(c); }
+        rejects([&] { fefEngine.decryptFef(corruptHdr, badOut, pw); });
+        check(kz::fs::is_empty(badOut), "FEF corrupt header leaves no output");
+
+        auto corruptPayload = fefRoot / "corrupt-payload.eee";
+        kz::fs::copy_file(sampleEnc, corruptPayload);
+        {
+          auto sz = kz::fs::file_size(corruptPayload);
+          std::fstream f(corruptPayload, std::ios::in | std::ios::out | std::ios::binary);
+          f.seekg(static_cast<std::streamoff>(sz - 40)); char c = 0; f.get(c); c ^= 1;
+          f.seekp(static_cast<std::streamoff>(sz - 40)); f.put(c);
+        }
+        rejects([&] { fefEngine.decryptFef(corruptPayload, badOut, pw); });
+        check(kz::fs::is_empty(badOut), "FEF corrupt payload leaves no output");
+
+        auto truncFile = fefRoot / "short.fef";
+        { std::ofstream f(truncFile, std::ios::binary); f << "FEF\0"; }
+        rejects([&] { fefEngine.decryptFef(truncFile, badOut, pw); });
+        check(kz::fs::is_empty(badOut), "FEF truncated file leaves no output");
+      } catch (...) {
+        std::error_code ec; kz::fs::remove_all(fefRoot, ec); throw;
+      }
+      std::error_code ec; kz::fs::remove_all(fefRoot, ec);
     }
     std::cout<<"Core unit checks passed\n";
     if(argc<2) {std::cout<<"Integration SKIPPED: supply full 7-Zip executable path\n"; return 0;}

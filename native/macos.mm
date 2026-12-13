@@ -204,7 +204,7 @@ static NSString* S(const std::string& s) { return [[[NSString alloc] initWithByt
   NSURL* url = [NSURL URLWithString:@"https://api.github.com/repos/sjhdeux0114/EoriniZip/releases/latest"];
   NSMutableURLRequest* req = [NSMutableURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:isExit ? 3.5 : 6.5];
   [req setValue:@"application/vnd.github+json" forHTTPHeaderField:@"Accept"];
-  [req setValue:@"EoriniZip-AutoUpdater/0.5.11" forHTTPHeaderField:@"User-Agent"];
+  [req setValue:@"EoriniZip-AutoUpdater/0.5.12" forHTTPHeaderField:@"User-Agent"];
   NSURLSessionDataTask* task = [[NSURLSession sharedSession] dataTaskWithRequest:req
       completionHandler:^(NSData* data, NSURLResponse* response, NSError* error) {
         (void)response;
@@ -318,13 +318,21 @@ static NSString* S(const std::string& s) { return [[[NSString alloc] initWithByt
   if(action==5) { auto files=[self chooseFolder:NO multiple:NO]; if(!files.empty()){engine=std::make_unique<kz::Engine>(files[0]); self.status.stringValue=@"7-Zip 엔진 연결됨";} return; }
   if(action==0) {
     auto files=[self chooseFolder:NO multiple:NO]; if(files.empty())return;
-    if([S(files[0].extension().u8string()).lowercaseString isEqualToString:@".ezc"]){
-      NSAlert* prompt=[NSAlert new];prompt.messageText=@"EasyCrypt 파일 해제";prompt.informativeText=@"비밀번호를 입력하세요. 원본 폴더에 해제합니다.";
+    NSString* openExt=[S(files[0].extension().u8string()) lowercaseString];
+    if([openExt isEqualToString:@".ezc"]||[openExt isEqualToString:@".fef"]||[openExt isEqualToString:@".eee"]){
+      const bool isFef=![openExt isEqualToString:@".ezc"];
+      NSAlert* prompt=[NSAlert new];prompt.messageText=isFef?@"FEF(FocusOnCrypt) 파일 해제":@"EasyCrypt 파일 해제";prompt.informativeText=@"비밀번호를 입력하세요. 원본 폴더에 해제합니다.";
       NSSecureTextField* field=[[NSSecureTextField alloc] initWithFrame:NSMakeRect(0,0,300,24)];prompt.accessoryView=field;
       [prompt addButtonWithTitle:@"해제"];[prompt addButtonWithTitle:@"취소"];
       if([prompt runModal]!=NSAlertFirstButtonReturn)return;
       std::string secret=field.stringValue.UTF8String;field.stringValue=@"";
-      const auto input=files[0];[self run:[self,input,secret]{return "EasyCrypt 해제 완료: "+engine->decryptEasyCrypt(input,kz::fs::absolute(input).parent_path(),secret).u8string();}];return;
+      const auto input=files[0];
+      if(isFef){
+        [self run:[self,input,secret]{return "FEF(FocusOnCrypt) 해제 완료: "+engine->decryptFef(input,kz::fs::absolute(input).parent_path(),secret).u8string();}];
+      }else{
+        [self run:[self,input,secret]{return "EasyCrypt 해제 완료: "+engine->decryptEasyCrypt(input,kz::fs::absolute(input).parent_path(),secret).u8string();}];
+      }
+      return;
     }
     archive=files[0]; entries.clear(); [self.table reloadData]; self.location.stringValue=S(archive.u8string()); [self reloadArchive]; return;
   }

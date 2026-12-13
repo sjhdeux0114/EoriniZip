@@ -1,4 +1,4 @@
-﻿param([version]$CurrentVersion='0.5.11',[switch]$Quiet,[switch]$CheckOnly)
+﻿param([version]$CurrentVersion='0.5.12',[switch]$Quiet,[switch]$CheckOnly)
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 . (Join-Path $PSScriptRoot 'update-security.ps1')

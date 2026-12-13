@@ -692,11 +692,18 @@ INT_PTR CALLBACK decryptProcedure(HWND dialog,UINT msg,WPARAM wp,LPARAM lp) {
 }
 bool askArchivePassword(std::wstring& secret) {
   return DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_DECRYPT),window,decryptProcedure,reinterpret_cast<LPARAM>(&secret))==IDOK;
-}void decryptFile(const kz::fs::path& input) {
+}bool easyCryptFile(const kz::fs::path& file){auto ext=file.extension().wstring();return _wcsicmp(ext.c_str(),L".ezc")==0;}
+bool fefFile(const kz::fs::path& file){auto ext=file.extension().wstring();return _wcsicmp(ext.c_str(),L".fef")==0||_wcsicmp(ext.c_str(),L".eee")==0;}
+bool encryptedContainerFile(const kz::fs::path& file){return easyCryptFile(file)||fefFile(file);}
+void decryptFile(const kz::fs::path& input) {
   std::wstring secret;
   if(DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_DECRYPT),window,decryptProcedure,reinterpret_cast<LPARAM>(&secret))!=IDOK)return;
   auto passwordValue=kz::narrow(secret);SecureZeroMemory(secret.data(),secret.size()*sizeof(wchar_t));secret.clear();
-  start([input,passwordValue=std::move(passwordValue)]{return Result{{},false,"EasyCrypt 해제 및 무결성 검사 완료: "+engine->decryptEasyCrypt(input,kz::fs::absolute(input).parent_path(),passwordValue).u8string()};},2);
+  if(fefFile(input)){
+    start([input,passwordValue=std::move(passwordValue)]{return Result{{},false,"FEF(FocusOnCrypt) 복호화 및 무결성 검사 완료: "+engine->decryptFef(input,kz::fs::absolute(input).parent_path(),passwordValue).u8string()};},2);
+  }else{
+    start([input,passwordValue=std::move(passwordValue)]{return Result{{},false,"EasyCrypt 해제 및 무결성 검사 완료: "+engine->decryptEasyCrypt(input,kz::fs::absolute(input).parent_path(),passwordValue).u8string()};},2);
+  }
 }
 INT_PTR CALLBACK renameProcedure(HWND dialog,UINT msg,WPARAM wp,LPARAM lp){
   if(msg==WM_INITDIALOG){kz::ui::dialog(dialog);SetWindowLongPtrW(dialog,DWLP_USER,lp);auto value=reinterpret_cast<std::wstring*>(lp);SetDlgItemTextW(dialog,IDC_RENAME_TEXT,value->c_str());SendDlgItemMessageW(dialog,IDC_RENAME_TEXT,EM_SETLIMITTEXT,255,0);return TRUE;}
@@ -948,7 +955,7 @@ void startUpdateCheck(UpdateTrigger trigger) {
     }
   });
 }
-bool easyCryptFile(const kz::fs::path& file){auto ext=file.extension().wstring();return _wcsicmp(ext.c_str(),L".ezc")==0;}void command(int id) {
+void command(int id) {
   if(id==Cancel){if(engine)engine->cancel();return;}
   if(busy)return;
   try {
@@ -961,7 +968,7 @@ bool easyCryptFile(const kz::fs::path& file){auto ext=file.extension().wstring()
     if(id==ViewSettings){DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_SETTINGS),window,settingsProcedure,5);return;}
     if(id==Preferences||id==ColorSettings){DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_SETTINGS),window,settingsProcedure,id==ColorSettings?5:0);return;}
     if(id==Exit){SendMessageW(window,WM_CLOSE,0,0);return;}
-    if(id==About){std::wstring aboutText=std::wstring(L"어린이zip ")+kz::updater::kAppVersionW+L" · 네이티브 버전\n\nZIP / 7Z / TAR 압축 및 해제\nALZ / EGG / RAR 해제, ZPAQ 압축·해제\nEasyCrypt 2.4 복호화\n\n분할 메뉴의 서비스 이름은 용량 프리셋이며 현재 서비스의 업로드 한도를 보장하지 않습니다.";MessageBoxW(window,aboutText.c_str(),L"어린이zip 정보",MB_OK);return;}
+    if(id==About){std::wstring aboutText=std::wstring(L"어린이zip ")+kz::updater::kAppVersionW+L" · 네이티브 버전\n\nZIP / 7Z / TAR 압축 및 해제\nALZ / EGG / RAR 해제, ZPAQ 압축·해제\nEasyCrypt 2.4 / FEF(FocusOnCrypt) 복호화\n\n분할 메뉴의 서비스 이름은 용량 프리셋이며 현재 서비스의 업로드 한도를 보장하지 않습니다.";MessageBoxW(window,aboutText.c_str(),L"어린이zip 정보",MB_OK);return;}
     if(id==Home){showHome(!home);return;}
     if(id==CloseArchive){archive.clear();archiveEntries.clear();visibleEntries.clear();currentFolder.clear();TreeView_DeleteAllItems(tree);ListView_DeleteAllItems(list);SetWindowTextW(pathText,L"");SetWindowTextW(password,L"");showHome(true);return;}
     if(id==Topmost){onTop=!onTop;SetWindowPos(window,onTop?HWND_TOPMOST:HWND_NOTOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE);return;}
@@ -982,7 +989,7 @@ bool easyCryptFile(const kz::fs::path& file){auto ext=file.extension().wstring()
     if(id==Connect){auto files=choose(false);if(files.empty())return;engine=std::make_unique<kz::Engine>(files[0]);SetWindowTextW(statusText,L"7-Zip 엔진 연결됨");return;}
     if(id==DecryptEasy){auto files=choose(false);if(!files.empty())decryptFile(files[0]);return;}
     if(id==RepairZip){auto files=choose(false);if(files.empty())return;auto folders=choose(true);if(folders.empty())return;auto input=files[0],parent=folders[0];start([=]{return Result{{},false,"ZIP 로컬 항목 복구 및 검사 완료: "+engine->repairZip(input,parent).u8string()};},3);return;}
-    if(id==Open){auto files=choose(false);if(files.empty())return;if(easyCryptFile(files[0])){decryptFile(files[0]);return;}archive=files[0];SetWindowTextW(password,L"");ListView_DeleteAllItems(list);SetWindowTextW(pathText,archive.c_str());reload();return;}
+    if(id==Open){auto files=choose(false);if(files.empty())return;if(encryptedContainerFile(files[0])){decryptFile(files[0]);return;}archive=files[0];SetWindowTextW(password,L"");ListView_DeleteAllItems(list);SetWindowTextW(pathText,archive.c_str());reload();return;}
     if(id==Refresh){reload();return;}
     if(id==CreateFiles){createArchive();return;}
     if(id==CreateFolder){auto inputs=choose(true);if(!inputs.empty())createArchive(inputs);return;}
@@ -1092,7 +1099,7 @@ HMENU menus() {
   item(view,PreviewEntry,L"선택 파일 미리보기");item(view,ToggleStatus,L"상태 표시줄");item(view,ToggleToolbar,L"툴바");item(view,ViewSettings,L"파일 목록 글꼴/칼럼 설정...");sep(view);
   item(view,Topmost,L"항상 위에 표시");item(view,ColorSettings,L"색상 설정...");item(view,Refresh,L"압축 파일 다시 읽기");
   auto tools=add(L"도구(&T)");item(tools,RepairZip,L"ZIP 중앙 디렉터리 복구 (비암호화 store/deflate)...");item(tools,RecoverPassword,L"암호 후보 목록으로 복구 (UTF-8, 한 줄에 하나)...");sep(tools);
-  item(tools,DecryptEasy,L"EasyCrypt 2.4 파일 해제...");sep(tools);item(tools,Cancel,L"작업 취소");
+  item(tools,DecryptEasy,L"EasyCrypt / FEF 암호화 파일 해제...");sep(tools);item(tools,Cancel,L"작업 취소");
   auto help=add(L"도움말(&A)");item(help,About,L"정보\tF1");item(help,AppFolder,L"프로그램 설치 폴더 열기");sep(help);
   item(help,HelpPage,L"도움말 페이지 열기");item(help,CheckUpdates,L"업데이트 확인...");item(help,IssuesPage,L"문의 / 오류 신고");item(help,Website,L"홈페이지 열기");return bar;
 }
@@ -1203,7 +1210,7 @@ LRESULT CALLBACK procedure(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         std::wstring mode=argv[1];kz::fs::path input=argv[2];
         try{
           std::vector<kz::fs::path> inputs;for(int i=2;i<argc;++i)inputs.emplace_back(argv[i]);
-          if(easyCryptFile(input)&&(mode==L"--open"||mode==L"--extract-here"||mode==L"--extract-folder"))decryptFile(input);
+          if(encryptedContainerFile(input)&&(mode==L"--open"||mode==L"--extract-here"||mode==L"--extract-folder"||mode==L"--extract-smart"))decryptFile(input);
           else if(mode==L"--compress")createArchive(inputs);
           else if(mode==L"--compress-each"){start([inputs]{auto results=engine->createEach(inputs);return Result{{},false,std::to_string(results.size())+"개 개별 압축 완료"};},1);}
           else if(mode==L"--extract-each"){batchExtractTask(inputs);}
@@ -1229,7 +1236,7 @@ LRESULT CALLBACK procedure(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
       try{auto ext=files[0].extension().wstring();std::transform(ext.begin(),ext.end(),ext.begin(),::towlower);
         const auto& supported=kz::win::extensions();
         if(files.size()==1&&std::find(supported.begin(),supported.end(),ext)!=supported.end()){
-          if(easyCryptFile(files[0]))decryptFile(files[0]);else{archive=files[0];SetWindowTextW(password,L"");SetWindowTextW(pathText,archive.c_str());reload();}
+          if(encryptedContainerFile(files[0]))decryptFile(files[0]);else{archive=files[0];SetWindowTextW(password,L"");SetWindowTextW(pathText,archive.c_str());reload();}
         }else createArchive(files);
       }catch(const std::exception& e){MessageBoxW(window,kz::widen(e.what()).c_str(),L"어린이zip",MB_OK|MB_ICONERROR);}return 0;
     }

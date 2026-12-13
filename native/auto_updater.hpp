@@ -11,8 +11,8 @@
 
 namespace kz::updater {
 
-inline constexpr const char* kAppVersion = "0.5.11";
-inline constexpr const wchar_t* kAppVersionW = L"0.5.11";
+inline constexpr const char* kAppVersion = "0.5.12";
+inline constexpr const wchar_t* kAppVersionW = L"0.5.12";
 inline constexpr const char* kGithubOwner = "sjhdeux0114";
 inline constexpr const char* kGithubRepo = "EoriniZip";
 

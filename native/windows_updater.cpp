@@ -28,7 +28,7 @@
 namespace kz::win::updater {
 namespace {
 
-constexpr const wchar_t* kUserAgent = L"EoriniZip-AutoUpdater/0.5.11";
+constexpr const wchar_t* kUserAgent = L"EoriniZip-AutoUpdater/0.5.12";
 constexpr const wchar_t* kReleaseUninstallKey =
     L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{D04F21CE-490B-40EF-91BB-B5EAEE88A5B1}_is1";
 constexpr size_t kIoChunkBytes = 256 * 1024;

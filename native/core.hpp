@@ -41,6 +41,7 @@ class Engine {
   std::vector<fs::path> createEach(const std::vector<fs::path>&);
   std::vector<fs::path> extractEach(const std::vector<fs::path>&, const std::string& password = "");
   fs::path decryptEasyCrypt(const fs::path&, const fs::path&, const std::string&);
+  fs::path decryptFef(const fs::path&, const fs::path&, const std::string&);
   fs::path createQuick(const std::vector<fs::path>&);
   fs::path extract(const fs::path&, const fs::path&, const std::string& password = "", const std::vector<std::string>& selected = {});
   fs::path extractSmart(const fs::path&, const fs::path&, const std::string& password = "", bool forceFolder = false);
