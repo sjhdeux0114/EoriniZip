@@ -2,11 +2,14 @@
 import json
 import os
 import pathlib
+import sys
 import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 REPOS = {"unalz": "alkegi/unalz", "unegg": "alkegi/unegg",
          "easycrab": "kjy00302/easycrab", "zpaq": "zpaq/zpaq"}
+fail_on_change = "--fail-on-change" in sys.argv[1:]
+in_actions = os.environ.get("GITHUB_ACTIONS") == "true"
 changed = False
 lines = ["## Native codec upstream review"]
 for name, repo in REPOS.items():
@@ -23,8 +26,10 @@ for name, repo in REPOS.items():
     changed |= latest != pinned
     line = f"{name}: {status} (pinned {pinned}, latest {latest})"
     print(line)
+    if latest != pinned and in_actions:
+        print(f"::warning title=Upstream update ({name})::{line}")
     lines.append("- " + line)
 if os.environ.get("GITHUB_STEP_SUMMARY"):
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
         summary.write("\n".join(lines) + "\n")
-raise SystemExit(1 if changed else 0)
+raise SystemExit(1 if (changed and fail_on_change) else 0)
