@@ -3,6 +3,15 @@ use std::io::{Cursor, Read, Write};
 use crate::crypto::Decryptor;
 use crate::error::{EggError, EggResult};
 
+const MAX_LZMA_MEMLIMIT: u64 = 256 * 1024 * 1024;
+
+fn lzma_memlimit(max_output: u64) -> usize {
+    max_output
+        .saturating_add(1 << 16)
+        .min(MAX_LZMA_MEMLIMIT)
+        .min(usize::MAX as u64) as usize
+}
+
 pub fn extract_lzma<R: Read, W: Write>(
     reader: &mut R,
     writer: &mut W,
@@ -25,7 +34,9 @@ pub fn extract_lzma<R: Read, W: Write>(
 
     // Bytes 0..4: reserved (discard)
     // Bytes 4..9: LZMA properties
-    let lzma_props = &header[4..9];
+    let mut std_header = [0u8; 13];
+    std_header[..5].copy_from_slice(&header[4..9]);
+    std_header[5..13].copy_from_slice(&u64::MAX.to_le_bytes());
 
     // Read remaining compressed data, growing from the bytes actually present
     // so a bogus compressed_size can't trigger a huge up-front allocation.
@@ -42,31 +53,32 @@ pub fn extract_lzma<R: Read, W: Write>(
         c.decrypt(&mut compressed_data);
     }
 
-    // Build standard LZMA header: 5 props + 8 bytes uncompressed size (-1 = unknown)
-    let mut full_stream = Vec::with_capacity(13 + compressed_data.len());
-    full_stream.extend_from_slice(lzma_props);
-    full_stream.extend_from_slice(&u64::MAX.to_le_bytes());
-    full_stream.extend_from_slice(&compressed_data);
-
-    // Cap lzma-rs's buffer to the declared size; its default memlimit is
-    // unlimited, so a crafted stream could otherwise buffer hundreds of MiB
-    // before the caller's LimitWriter sees the first byte.
-    let memlimit = (max_output.saturating_add(1 << 16)).min(usize::MAX as u64) as usize;
+    // Cap lzma-rs's buffer to the declared size with a hard ceiling; its
+    // default memlimit is unlimited, so a crafted stream or forged
+    // uncompressed_size = u32::MAX could otherwise allocate gigabytes before
+    // the caller's LimitWriter sees the first byte.
+    let memlimit = lzma_memlimit(max_output);
     let options = lzma_rs::decompress::Options {
         unpacked_size: lzma_rs::decompress::UnpackedSize::ReadFromHeader,
         memlimit: Some(memlimit),
         allow_incomplete: false,
     };
 
-    let mut cursor = Cursor::new(full_stream);
+    // Chain the 13-byte standard LZMA header onto the compressed slice without
+    // allocating a second full copy of `compressed_data`.
+    let mut chained = Cursor::new(std_header).chain(Cursor::new(compressed_data.as_slice()));
     let mut hasher = crc32fast::Hasher::new();
     {
         let mut sink = HashingWriter {
             inner: writer,
             hasher: &mut hasher,
         };
-        lzma_rs::lzma_decompress_with_options(&mut cursor, &mut sink, &options)
-            .map_err(|e| EggError::LzmaFailed(e.to_string()))?;
+        lzma_rs::lzma_decompress_with_options(&mut chained, &mut sink, &options).map_err(|e| {
+            match e {
+                lzma_rs::error::Error::IoError(io_err) => EggError::Io(io_err),
+                other => EggError::LzmaFailed(other.to_string()),
+            }
+        })?;
     }
 
     Ok(hasher.finalize())
@@ -87,5 +99,17 @@ impl<W: Write> Write for HashingWriter<'_, W> {
 
     fn flush(&mut self) -> std::io::Result<()> {
         self.inner.flush()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn memlimit_caps_forged_u32_max() {
+        assert_eq!(lzma_memlimit(u32::MAX as u64), 256 * 1024 * 1024);
+        assert_eq!(lzma_memlimit(u64::MAX), 256 * 1024 * 1024);
+        assert_eq!(lzma_memlimit(1024), 1024 + (1 << 16));
     }
 }

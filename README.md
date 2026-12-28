@@ -1,10 +1,10 @@
 <p align="center"><img src="assets/logo.png" width="160" alt="어린이zip 캐릭터"></p>
 
-# 어린이zip · EoriniZip 0.5.13
+# 어린이zip · EoriniZip 0.5.14
 
 Windows Win32 / macOS AppKit과 C++17 공통 코어로 만드는 무료 네이티브 압축 프로그램입니다.
 
-**0.5.13 릴리즈입니다. 업그레이드 중 Windows 탐색기가 사용 중인 셸 확장 DLL(`EoriniZipShell_v051.dll`) 교체 시 발생하던 `DeleteFile 실패(코드 5)` 오류를 rename-aside 방식으로 해결했습니다.**
+**0.5.14 릴리즈입니다. 번들된 `unalz`·`unegg` 코덱을 업스트림 0.3.0으로 업데이트해 파싱·압축 해제 보안 및 안정성을 강화했습니다.**
 
 ## 다운로드
 
@@ -17,6 +17,11 @@ Windows Win32 / macOS AppKit과 C++17 공통 코어로 만드는 무료 네이�
 Mac은 macOS 13 이상을 배포 대상으로 빌드했습니다. DMG에서 앱을 `Applications`로 옮겨 설치합니다. [전체 릴리즈·ZIP·체크섬 기록](https://github.com/sjhdeux0114/EoriniZip/releases)을 확인하세요. Mac은 ad-hoc 서명이며 Apple 공증은 없습니다.
 
 ## 업데이트 내역
+
+### 0.5.14 ([상세 기록](docs/release-0.5.14.md))
+- **`unalz` 코덱 0.3.0 업데이트 (`c6e10fea`)**: CP949 파일명 제어문자 제거, DEFLATE/bzip2 스트림 경계·종료 검증 강화, 멀티볼륨 오프셋 포화 연산, 압축 해제 경로·심볼릭 링크·출력 크기 검증 강화 및 `--eorinizip-list` 호환 패치 유지.
+- **`unegg` 코덱 0.3.0 업데이트 (`5dd2e3bc`)**: EGG 아카이브 파싱·경로·POSIX mtime 처리 강화, 압축 해제기 엄격한 EOS/메모리 제한 검증, 심볼릭 링크 탈출 방지, `libazo 0.1.3` 반영 및 `--eorinizip-list` 호환 패치 유지.
+- **클라이언트 자동 업데이트 안내**: 프로그램 시작·종료 시 GitHub Releases 최신 버전 확인 → 확인창 표시 → 확인 클릭 시 8스트림 병렬 다운로드 및 무인 설치 기능(0.5.11~0.5.13에 이미 구현)이 기본 활성화되어 있습니다.
 
 ### 0.5.13 ([상세 기록](docs/release-0.5.13.md))
 - **탐색기 셸 DLL 잠금 오류 해결**: 업그레이드 중 `explorer.exe`에 로드된 이전 `EoriniZipShell_v051.dll` / `EoriniZipModernShell_v051.dll`을 `.old.*`로 이름 변경한 뒤 새 DLL을 설치하도록 개선하여 `DeleteFile 실패(코드 5)` 오류 없이 업그레이드됩니다.
@@ -118,9 +123,9 @@ macOS에는 Xcode Command Line Tools, Rust와 전체 7zz가 필요합니다. Git
 첫 메뉴에는 DLL/레지스트리 외에 패키지 ID가 필요합니다. 설치 프로그램은 탐색기 메뉴 옵션을 선택하면 서명된 sparse MSIX를 등록하고 제거 시 등록도 해제합니다. 확장 DLL 이름은 버전별로 구분합니다. 기본 앱 연결은 강제로 바꾸지 않습니다.
 
 ```powershell
-./tools/package-windows.ps1 -BuildDirectory build -Destination dist/EoriniZip-0.5.13
-./tools/build-context-menu-package.ps1 -Directory dist/EoriniZip-0.5.13 -CertificateThumbprint <인증서 지문>
-& '<Inno Setup 6 경로>/ISCC.exe' /DPackageDirectory=C:\work\eorinizip\dist\EoriniZip-0.5.13 packaging/installer/EoriniZip.iss
+./tools/package-windows.ps1 -BuildDirectory build -Destination dist/EoriniZip-0.5.14
+./tools/build-context-menu-package.ps1 -Directory dist/EoriniZip-0.5.14 -CertificateThumbprint <인증서 지문>
+& '<Inno Setup 6 경로>/ISCC.exe' /DPackageDirectory=C:\work\eorinizip\dist\EoriniZip-0.5.14 packaging/installer/EoriniZip.iss
 ```
 
 인증서 Subject는 Publisher인 `CN=EoriniZip`과 일치해야 합니다. 일반 배포에는 신뢰된 코드 서명 인증서가 필요합니다. 이미 서명한 외부 MSIX는 패키징의 `-SignedContextMenuPackage`로 포함할 수 있습니다. **개인 키는 설치 파일·저장소에 포함하지 않습니다.**

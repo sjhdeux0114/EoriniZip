@@ -144,9 +144,9 @@ BEGIN
   BLOCK "040904b0"
   BEGIN
    VALUE "FileDescription", "어린이zip"
-   VALUE "FileVersion", "0.5.13.0"
+   VALUE "FileVersion", "0.5.14.0"
    VALUE "ProductName", "EoriniZip"
-   VALUE "ProductVersion", "0.5.13"
+   VALUE "ProductVersion", "0.5.14"
    VALUE "OriginalFilename", "EoriniZip.exe"
   END
  END

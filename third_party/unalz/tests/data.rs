@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use unalz::archive::{AlzArchive, CompressionMethod};
+use unalz::{AlzArchive, CompressionMethod, ExtractOptions};
 
 /// (name, length, CRC-32) of the original files the sample archives contain.
 const SOURCE: &[(&str, u64, u32)] = &[
@@ -38,11 +38,13 @@ fn extract_to(path: &str, password: Option<&str>, tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "unalz-{}-{}",
         Path::new(path).file_stem().unwrap().to_str().unwrap(),
-        tag.replace("::", "-")
+        tag
     ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    unalz::extract::extract_all(&mut archive, &dir, password, false, true).unwrap();
+    archive
+        .extract_all(&dir, &ExtractOptions::new().password(password))
+        .unwrap();
     dir
 }
 
@@ -187,7 +189,7 @@ fn encrypted_wrong_password() {
     let dir = std::env::temp_dir().join("unalz-wrongpwd");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let result = unalz::extract::extract_all(&mut archive, &dir, Some("wrong"), false, true);
+    let result = archive.extract_all(&dir, &ExtractOptions::new().password(Some("wrong")));
     assert!(result.is_err());
 }
 
