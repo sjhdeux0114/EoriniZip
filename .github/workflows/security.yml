@@ -20,8 +20,17 @@ jobs:
       - run: cargo audit --file third_party/${{ matrix.codec }}/Cargo.lock
   upstream:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
     steps:
       - uses: actions/checkout@v4
-      - run: python3 tools/check-upstreams.py
+      - name: Check upstream dependencies
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            python3 tools/check-upstreams.py --notify-issue
+          else
+            python3 tools/check-upstreams.py
+          fi
         env:
           GITHUB_TOKEN: ${{ github.token }}
