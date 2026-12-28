@@ -28,6 +28,9 @@ jobs:
       - run: ctest --test-dir build -C Release --output-on-failure
       - name: Package Windows (Setup + Portable + SHA256SUMS)
         shell: pwsh
+        env:
+          WIN11_CERT_PFX_BASE64: ${{ secrets.WIN11_CERT_PFX_BASE64 }}
+          WIN11_CERT_PASSWORD: ${{ secrets.WIN11_CERT_PASSWORD }}
         run: |
           $cmake = Get-Content CMakeLists.txt -Raw
           if ($cmake -notmatch 'project\(EoriniZip VERSION ([0-9.]+)') { throw 'Cannot parse project version from CMakeLists.txt' }
@@ -37,6 +40,21 @@ jobs:
           $pkgDir = "dist/EoriniZip-$ver"
           if (Test-Path $pkgDir) { Remove-Item -Recurse -Force $pkgDir }
           ./tools/package-windows.ps1 -BuildDirectory build/Release -Destination $pkgDir
+
+          if ($env:WIN11_CERT_PFX_BASE64) {
+            Write-Host 'Building signed Windows 11 context menu MSIX from secret certificate...'
+            $pfxPath = Join-Path $env:RUNNER_TEMP 'win11-signing.pfx'
+            [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WIN11_CERT_PFX_BASE64))
+            try {
+              $secPwd = if ($env:WIN11_CERT_PASSWORD) { ConvertTo-SecureString $env:WIN11_CERT_PASSWORD -AsPlainText -Force } else { New-Object Security.SecureString }
+              $imported = Import-PfxCertificate -FilePath $pfxPath -CertStoreLocation 'Cert:\CurrentUser\My' -Password $secPwd -Exportable
+              ./tools/build-context-menu-package.ps1 -Directory $pkgDir -CertificateThumbprint $imported.Thumbprint
+            } finally {
+              if (Test-Path -LiteralPath $pfxPath) { Remove-Item -Force $pfxPath }
+            }
+          } else {
+            Write-Host 'WIN11_CERT_PFX_BASE64 secret not configured; skipping signed Windows 11 MSIX packaging.'
+          }
 
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DPackageDirectory=$PWD\dist\EoriniZip-$ver" packaging/installer/EoriniZip.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -200,7 +200,7 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;
-  Script, PackagePath, Parameters: String;
+  Script, Parameters: String;
   WindowsVersion: TWindowsVersion;
 begin
   GetWindowsVersionEx(WindowsVersion);
@@ -208,22 +208,18 @@ begin
      (WindowsVersion.Build < 22000) then
     Exit;
   Script := ExpandConstant('{app}\windows11-menu.ps1');
-  PackagePath := ExpandConstant('{app}\Package\EoriniZip.ContextMenu.msix');
-  if not FileExists(PackagePath) then begin
-    Log('Windows 11 modern menu unavailable: signed identity MSIX is missing.');
-    // if not WizardSilent then
-    // MsgBox('Windows 11 첫 우클릭 메뉴용 서명 패키지가 포함되지 않았습니다. 어린이zip 메뉴는 [더 많은 옵션 표시]에서 사용할 수 있습니다.', mbInformation, MB_OK);
+  if not FileExists(Script) then begin
+    Log('Windows 11 modern menu script is missing.');
     Exit;
   end;
   Parameters := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + Script +
-    '" -Action InstallSigned -Directory "' + ExpandConstant('{app}') + '"';
+    '" -Action AutoInstall -Directory "' + ExpandConstant('{app}') + '"';
   if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
     Parameters, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
     ResultCode := -1;
   if ResultCode <> 0 then begin
-    Log('Windows 11 context menu registration failed: ' + IntToStr(ResultCode));
-    // if not WizardSilent then
-      // MsgBox('Windows 11 메뉴 등록에 실패했습니다. [더 많은 옵션 표시]의 메뉴를 사용하거나 설치 폴더의 windows11-menu.ps1로 등록 오류를 확인하세요.', mbInformation, MB_OK);
+    Log('Windows 11 top-level context menu registration exited with code ' + IntToStr(ResultCode) +
+        ' (see %LOCALAPPDATA%\EoriniZip\windows11-menu.log).');
   end;
 end;
 [Registry]
